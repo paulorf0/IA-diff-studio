@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@studio/core": "*",
+    "@studio/server": "*",
     "@studio/plugin-api": "*",
     "dompurify": "^3.5.2",
     "marked": "^18.4.5",

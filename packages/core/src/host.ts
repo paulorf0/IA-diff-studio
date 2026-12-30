@@ -16,7 +16,13 @@ export type PluginInfo = {
   error: string | null;
 };
 export type CommandInfo = { id: string; title: string };
-export type PanelInfo = { id: string; title: string; view: PanelView | null };
+export type PanelInfo = {
+  id: string;
+  title: string;
+  view: PanelView | null;
+  /** Aumenta a cada atualização, mesmo que o conteúdo seja igual. */
+  revision: number;
+};
 
 export type HostOptions = {
   services: { git: GitApi };
@@ -66,7 +72,7 @@ export class PluginHost {
   }
 
   get panels(): PanelInfo[] {
-    return [...this.#panels.values()].map(({ id, title, view }) => ({ id, title, view }));
+    return [...this.#panels.values()].map(({ id, title, view, revision }) => ({ id, title, view, revision }));
   }
 
   /** Avisa quando plugins, comandos ou painéis mudam. Devolve a função que cancela. */
@@ -206,13 +212,14 @@ export class PluginHost {
     "panels.register": (plugin, { id: localId, title }) => {
       const id = `${plugin.manifest.id}.${localId}`;
       if (this.#panels.has(id)) throw new Error(`painel "${id}" já registrado`);
-      this.#panels.set(id, { id, title, view: null, owner: plugin });
+      this.#panels.set(id, { id, title, view: null, revision: 0, owner: plugin });
       this.#changed();
     },
     "panels.update": (plugin, { id: localId, view }) => {
       const panel = this.#panels.get(`${plugin.manifest.id}.${localId}`);
       if (!panel) throw new Error(`painel "${localId}" não foi registrado`);
       panel.view = view;
+      panel.revision++;
       this.#changed();
     },
     "git.diff": (_plugin, options) => this.#services.git.diff(options),

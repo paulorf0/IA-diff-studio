@@ -13,10 +13,13 @@
   "bin": {
     "claude-diff-studio": "packages/server/src/cli.ts"
   },
+  "overrides": {
+    "monaco-editor": { "dompurify": "^3.5.2" }
+  },
   "scripts": {
     "build": "npm run build -w @studio/web",
     "start": "node packages/server/src/cli.ts",
-    "typecheck": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json && tsc -p packages/web/tsconfig.json",
     "lint": "eslint .",
     "test": "node --test \"packages/*/test/*.test.ts\""
   },
