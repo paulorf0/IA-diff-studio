@@ -28,6 +28,7 @@ const panelView = z.discriminatedUnion("type", [
 
 /** Tudo que um plugin pode pedir ao app. */
 export const messages = {
+  "claude.ask": z.object({ prompt: z.string().min(1) }),
   "commands.register": z.object({ id: localId, title: z.string().min(1) }),
   "commands.execute": z.object({ id: z.string(), args: z.json() }),
   "events.on": z.object({ event: z.enum(["repo:changed"]) }),
@@ -41,6 +42,7 @@ export type Method = keyof typeof messages;
 export type Params<M extends Method> = z.output<(typeof messages)[M]>;
 
 export const requiredPermission: Partial<Record<Method, Permission>> = {
+  "claude.ask": "claude:ask",
   "git.diff": "git:read",
   "git.file": "git:read",
 };

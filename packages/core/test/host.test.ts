@@ -18,6 +18,8 @@ function fakeGit(files: DiffFile[] = []): GitApi {
   };
 }
 
+const claude = { ask: async ({ prompt }: { prompt: string }) => `eco: ${prompt}` };
+
 type Fixture = { manifest?: object | string; code?: string };
 
 async function start(t: TestContext, plugins: Record<string, Fixture>, timeoutMs = 2000) {
@@ -30,7 +32,7 @@ async function start(t: TestContext, plugins: Record<string, Fixture>, timeoutMs
     await writeFile(path.join(dir, id, "plugin.json"), json);
     await writeFile(path.join(dir, id, "main.mjs"), code);
   }
-  const host = new PluginHost({ services: { git: fakeGit() }, timeoutMs });
+  const host = new PluginHost({ services: { git: fakeGit(), claude }, timeoutMs });
   t.after(async () => {
     await host.stop();
     await rm(dir, { recursive: true, force: true });
@@ -39,28 +41,29 @@ async function start(t: TestContext, plugins: Record<string, Fixture>, timeoutMs
   return { host, info: (id: string) => host.plugins.find((plugin) => plugin.id === id)! };
 }
 
-test("o plugin resumo mostra o diff e se atualiza", async (t) => {
+test("o plugin diff mostra o diff e se atualiza", async (t) => {
   const files = [file("a.ts", 1)];
-  const host = new PluginHost({ services: { git: fakeGit(files) } });
+  const host = new PluginHost({ services: { git: fakeGit(files), claude } });
   t.after(() => host.stop());
   await host.loadAll(fileURLToPath(new URL("../../../plugins", import.meta.url)));
 
-  assert.deepEqual(host.plugins.find((plugin) => plugin.id === "resumo"),
-    { id: "resumo", name: "Resumo das mudanças", status: "active", error: null });
-  const rows = () => {
-    const view = host.panels.find((panel) => panel.id === "resumo.resumo")?.view;
-    return view?.type === "table" ? view.rows : null;
+  assert.deepEqual(host.plugins.find((plugin) => plugin.id === "diff"),
+    { id: "diff", name: "Diff", status: "active", error: null });
+  const diff = () => {
+    const view = host.panels.find((panel) => panel.id === "diff.mudancas")?.view;
+    return view?.type === "diff" ? view.diff : null;
   };
-  assert.deepEqual(rows(), [["a.ts", 1, 0]]);
+  assert.deepEqual(diff(), { target: "working", files: [file("a.ts", 1)] });
 
   files.push(file("b.ts", 2));
-  await host.execute("resumo.atualizar");
-  assert.equal(rows()?.length, 2);
+  await host.execute("diff.staged");
+  assert.equal(diff()?.target, "staged");
+  assert.equal(diff()?.files.length, 2);
 
   files.push(file("c.ts", 3));
   host.emit("repo:changed", { root: "/repo" });
   await sleep(50);
-  assert.equal(rows()?.length, 3);
+  assert.equal(diff()?.files.length, 3);
 });
 
 test("manifestos inválidos dizem o que corrigir e não afetam os outros", async (t) => {
@@ -127,10 +130,16 @@ test("permissões e dados são conferidos", async (t) => {
     painel: {
       code: activate('await ctx.panels.register({ id: "p", title: "P" }); await ctx.panels.update("p", { type: "grafico" })'),
     },
+    pergunta: { code: activate('await ctx.claude.ask({ prompt: "oi" })') },
+    responde: {
+      manifest: { permissions: ["claude:ask"] },
+      code: activate('if (await ctx.claude.ask({ prompt: "oi" }) !== "eco: oi") throw new Error("resposta errada")'),
+    },
     evento: { code: activate('await ctx.events.on("nada", () => {})') },
   });
   assert.match(info("sem").error!, /exige a permissão "git:read"/);
-  assert.equal(info("com").status, "active");
+  assert.match(info("pergunta").error!, /exige a permissão "claude:ask"/);
+  for (const id of ["com", "responde"]) assert.equal(info(id).status, "active", id);
   for (const id of ["alvo", "painel", "evento"]) assert.match(info(id).error!, /dados inválidos/, id);
 });
 

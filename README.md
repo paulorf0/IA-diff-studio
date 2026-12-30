@@ -12,4 +12,37 @@ npm start -- caminho/do/repositorio
 
 Opções: `--port <n>` e `--no-open`.
 
-Os plugins ficam em `plugins/`; use `plugins/resumo` como modelo.
+Para abrir outra pasta sem reiniciar, clique no nome da atual no canto superior esquerdo. Uma pasta com vários
+projetos mostra o diff de cada um separado; em uma pasta sem git, o programa pergunta antes de criar um.
+
+## Sessões
+
+A aba **Sessões** mostra as conversas com o Claude deste computador, inclusive as abertas no terminal: dá para
+continuar, buscar, renomear, etiquetar, duplicar, arquivar e remover. Várias podem trabalhar ao mesmo tempo.
+Para trocar de sessão sem sair do diff, clique no nome dela no topo do chat.
+
+## Plugins
+
+Os plugins ficam em `plugins/`; use `plugins/diff` como modelo.
+
+## Claude
+
+No chat, escolha como usar o Claude:
+
+- **Claude Code (assinatura)**, o padrão: usa o seu login e consome o limite do plano.
+  Se não estiver logado, rode `claude auth login`.
+- **API**: cobrada por uso. Defina a variável `ANTHROPIC_API_KEY` antes de iniciar o programa.
+
+Ali também se escolhem o modelo e o esforço, que valem a partir da próxima mensagem e também
+para as perguntas feitas por plugins.
+
+E o modo de aprovação, que muda na hora e vale para aquela sessão:
+
+- **Pedir aprovação**, o padrão: o Claude pede antes de rodar comandos e alterar arquivos.
+- **Automático**: ele age sozinho e só pergunta quando for necessário. É o modo automático do Claude Code.
+
+O uso com assinatura é só pessoal: a Anthropic não permite que produtos de terceiros ofereçam
+esse login. Para distribuir o programa, use a API.
+
+O Claude carrega as configurações do Claude Code, incluindo permissões já liberadas e hooks
+do repositório aberto. Por isso, use o chat só em repositórios em que você confia.

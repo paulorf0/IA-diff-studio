@@ -15,7 +15,7 @@ export default definePlugin({
       await ctx.panels.update("mudancas", { type: "diff", diff });
     }
 
-    await ctx.panels.register({ id: "mudancas", title: "Mudanças" });
+    await ctx.panels.register({ id: "mudancas", title: "Diff" });
     for (const option of targets) {
       await ctx.commands.register({ id: option.target, title: option.title }, () => {
         target = option.target;

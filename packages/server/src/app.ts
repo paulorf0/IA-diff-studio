@@ -1,14 +1,20 @@
 import { randomBytes } from "node:crypto";
 import type { AddressInfo } from "node:net";
+import path from "node:path";
 import { PluginHost } from "@studio/core";
 import type { Json } from "@studio/plugin-api";
 import fastifyStatic from "@fastify/static";
 import Fastify from "fastify";
 import { WebSocketServer, type WebSocket } from "ws";
-import { GitRepo } from "./git.ts";
+import type { ClaudeService, ListModels, Query } from "./claude.ts";
+import { listFolders } from "./folders.ts";
+import { GitRepo, type Repo } from "./git.ts";
 import { requestSchema, WS_PROTOCOL, type AppState, type Request, type Results, type ServerMessage } from "./protocol.ts";
+import { describeFolder, openFolder } from "./repo-group.ts";
 import { isAuthorizedSocket, isLocalHost } from "./security.ts";
-import { watchRepo } from "./watcher.ts";
+import type { SessionFiles } from "./session-files.ts";
+import { isInside, Sessions } from "./sessions.ts";
+import { watchRepo, type Watcher } from "./watcher.ts";
 
 export type AppOptions = {
   repoDir: string;
@@ -16,9 +22,17 @@ export type AppOptions = {
   webDir: string;
   port: number;
   pollMs?: number;
+  /** Para testes: substitui o Claude real. */
+  claude?: { query?: Query; listModels?: ListModels; files?: SessionFiles };
 };
 
+/** O repositório aberto e o que depende dele. */
+type Workspace = { repo: Repo; host: PluginHost; watcher: Watcher; notifyChanged: () => void };
+
 export type App = { url: string; port: number; token: string; close(): Promise<void> };
+
+/** Sessões usadas em outro programa só aparecem relendo o disco. */
+const SESSIONS_POLL_MS = 10_000;
 
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
@@ -41,8 +55,8 @@ async function listen(server: ReturnType<typeof Fastify>, firstPort: number): Pr
 }
 
 export async function startApp(options: AppOptions): Promise<App> {
-  const repo = await GitRepo.open(options.repoDir);
-  const host = new PluginHost({ services: { git: repo } });
+  const firstRepo = await openFolder(options.repoDir);
+  if (!firstRepo) throw new Error(`"${options.repoDir}" não é um repositório git nem tem um dentro`);
   const token = randomBytes(24).toString("hex");
   let port = options.port;
 
@@ -69,7 +83,7 @@ export async function startApp(options: AppOptions): Promise<App> {
     for (const client of sockets.clients) client.send(text);
   };
 
-  const readState = async (): Promise<AppState> => ({
+  const readState = async ({ repo, host }: Workspace): Promise<AppState> => ({
     repo: await repo.info(),
     plugins: host.plugins,
     commands: host.commands,
@@ -81,15 +95,164 @@ export async function startApp(options: AppOptions): Promise<App> {
   const scheduleState = () => {
     scheduled ??= setTimeout(async () => {
       scheduled = undefined;
-      if (sockets.clients.size === 0) return;
-      await readState().then((state) => broadcast({ type: "state", state }), reportError);
+      const workspace = current;
+      if (sockets.clients.size === 0 || switching) return;
+      await readState(workspace).then((state) => {
+        if (workspace === current && !switching) broadcast({ type: "state", state });
+      }, reportError);
     }, 20);
   };
-  host.onChange(scheduleState);
+
+  let scheduledChat: NodeJS.Timeout | undefined;
+  const scheduleChat = () => {
+    scheduledChat ??= setTimeout(() => {
+      scheduledChat = undefined;
+      broadcast({ type: "chat", chat: sessions.current.state });
+    }, 50);
+  };
+
+  let scheduledSessions: NodeJS.Timeout | undefined;
+  let lastSessions = "";
+  const scheduleSessions = () => {
+    scheduledSessions ??= setTimeout(() => {
+      scheduledSessions = undefined;
+      if (switching) return;
+      const { list } = sessions;
+      const text = JSON.stringify(list);
+      if (text === lastSessions) return;
+      lastSessions = text;
+      broadcast({ type: "sessions", sessions: list });
+    }, 100);
+  };
+
+  const sessions = new Sessions({
+    root: firstRepo.root,
+    apiKey: process.env.ANTHROPIC_API_KEY,
+    ...options.claude,
+    onChat: scheduleChat,
+    onList: scheduleSessions,
+  });
+  const refreshSessions = () => sessions.refresh().catch(reportError);
+  const sessionsTimer = setInterval(() => sockets.clients.size > 0 && void refreshSessions(), SESSIONS_POLL_MS);
+
+  const createWorkspace = (repo: Repo): Workspace => {
+    const claude = { ask: (question: { prompt: string }) => sessions.forRoot(repo.root).ask(question) };
+    const host = new PluginHost({ services: { git: repo, claude } });
+    const notifyChanged = () => {
+      host.emit("repo:changed", { root: repo.root });
+      if (current.host === host) scheduleState();
+    };
+    host.onChange(() => {
+      if (current.host === host) scheduleState();
+    });
+    const watcher = watchRepo({
+      fingerprint: () => repo.fingerprint(),
+      onChange: notifyChanged,
+      onError: reportError,
+      isActive: () => sockets.clients.size > 0,
+      ...(options.pollMs === undefined ? {} : { intervalMs: options.pollMs }),
+    });
+    return { repo, host, watcher, notifyChanged };
+  };
+
+  const closeWorkspace = async ({ watcher, host }: Workspace) => {
+    watcher.stop();
+    await host.stop();
+  };
+
+  // Durante a troca, a tela continua mostrando o último estado do repositório anterior.
+  let switching = false;
+  let current = createWorkspace(firstRepo);
+
+  /** As sessões do repositório anterior continuam trabalhando. */
+  async function openRepo(dir: string, create: boolean, session?: ClaudeService): Promise<Results["repo.open"]> {
+    if (!path.isAbsolute(dir)) throw new Error("use o caminho completo da pasta");
+    if (switching) throw new Error("já há uma troca de repositório em andamento");
+    switching = true;
+    try {
+      const repo = await (create ? GitRepo.create(dir) : openFolder(dir));
+      if (!repo) return { needsGit: true };
+      if (repo.root === current.repo.root) {
+        if (session) sessions.enter(repo.root, session);
+        return { needsGit: false };
+      }
+      // Os plugins são os mesmos módulos, então os antigos precisam terminar antes de os novos começarem.
+      await closeWorkspace(current);
+      const next = createWorkspace(repo);
+      await next.host.loadAll(options.pluginsDir).catch(reportError);
+      current = next;
+      sessions.enter(repo.root, session);
+      broadcast({ type: "chat", chat: sessions.current.state });
+      broadcast({ type: "state", state: await readState(current) });
+      return { needsGit: false };
+    } finally {
+      switching = false;
+      scheduleSessions();
+    }
+  }
+
+  async function openSession(id: string): Promise<null> {
+    if (switching) throw new Error("espere a troca de repositório terminar");
+    const dir = sessions.folderOf(id);
+    const session = await sessions.load(id);
+    if (isInside(current.repo.root, dir)) {
+      sessions.enter(current.repo.root, session);
+      return null;
+    }
+    const { needsGit } = await openRepo(dir, false, session);
+    if (needsGit) throw new Error(`a pasta "${dir}" não tem git; abra-a pelo seletor de pastas para criar um`);
+    return null;
+  }
 
   const handlers: { [M in Request["method"]]: (params: Extract<Request, { method: M }>["params"]) => Promise<Results[M]> } = {
-    command: ({ id, args }) => host.execute(id, args as Json),
-    "git.file": (params) => repo.file(params),
+    command: ({ id, args }) => current.host.execute(id, args as Json),
+    "git.file": (params) => current.repo.file(params),
+    "git.discard": async ({ root, ...params }) => {
+      const { repo, notifyChanged } = current;
+      if (root !== repo.root) throw new Error("o repositório aberto mudou; confira o arquivo de novo");
+      await repo.discard(params);
+      notifyChanged();
+      return null;
+    },
+    "folders.list": ({ path: dir }) => listFolders(dir === undefined ? path.dirname(current.repo.root) : dir),
+    "repo.open": ({ path: dir, create = false }) => openRepo(dir, create),
+    "project.create": async ({ root, path: project }) => {
+      const { repo, notifyChanged } = current;
+      if (root !== repo.root) throw new Error("a pasta aberta mudou; tente de novo");
+      const { projects } = await repo.info();
+      if (!projects.some((item) => item.path === project && item.branch === null && item.error === null)) {
+        throw new Error(`"${project}" não é uma pasta sem git`);
+      }
+      await GitRepo.create(path.join(repo.root, project));
+      notifyChanged();
+      return null;
+    },
+    "claude.send": async ({ text, session }) => {
+      if (session !== undefined) {
+        await sessions.sendTo(session, text);
+        return null;
+      }
+      if (switching) throw new Error("espere a troca de repositório terminar");
+      sessions.current.send(text);
+      return null;
+    },
+    "claude.answer": async ({ approvalId, allow }) => (sessions.answer(approvalId, allow), null),
+    "claude.configure": async (change) => (sessions.current.configure(change), null),
+    "claude.stop": async () => (sessions.current.stop(), null),
+    "sessions.create": async () => {
+      if (switching) throw new Error("espere a troca de repositório terminar");
+      sessions.create();
+      return null;
+    },
+    "sessions.open": ({ session }) => openSession(session),
+    "sessions.preview": ({ session }) => sessions.preview(session),
+    "sessions.folder": ({ session }) => describeFolder(sessions.folderOf(session)),
+    "sessions.search": ({ query, archived }) => sessions.search(query, archived),
+    "sessions.rename": async ({ session, title }) => (await sessions.rename(session, title), null),
+    "sessions.tag": async ({ sessions: ids, tag }) => (await sessions.tag(ids, tag), null),
+    "sessions.archive": async ({ sessions: ids, archived }) => (await sessions.setArchived(ids, archived), null),
+    "sessions.duplicate": async ({ session }) => ({ session: await sessions.duplicate(session) }),
+    "sessions.remove": async ({ sessions: ids }) => (await sessions.remove(ids), null),
   };
 
   async function handleMessage(client: WebSocket, text: string) {
@@ -111,31 +274,34 @@ export async function startApp(options: AppOptions): Promise<App> {
   sockets.on("connection", (client) => {
     client.on("error", reportError);
     client.on("message", (data) => void handleMessage(client, String(data)));
-    readState().then((state) => send(client, { type: "state", state }), reportError);
+    send(client, { type: "chat", chat: sessions.current.state });
+    send(client, { type: "sessions", sessions: sessions.list });
+    void sessions.current.loadModels();
+    void refreshSessions();
+    readState(current).then((state) => send(client, { type: "state", state }), reportError);
   });
 
-  port = await listen(server, options.port);
-  const watcher = watchRepo({
-    fingerprint: () => repo.fingerprint(),
-    onChange: () => {
-      host.emit("repo:changed", { root: repo.root });
-      scheduleState();
-    },
-    onError: reportError,
-    isActive: () => sockets.clients.size > 0,
-    ...(options.pollMs === undefined ? {} : { intervalMs: options.pollMs }),
-  });
-  void host.loadAll(options.pluginsDir).catch(reportError);
+  try {
+    port = await listen(server, options.port);
+  } catch (error) {
+    clearInterval(sessionsTimer);
+    await closeWorkspace(current);
+    throw error;
+  }
+  void current.host.loadAll(options.pluginsDir).catch(reportError);
 
   return {
     url: `http://127.0.0.1:${port}/#token=${token}`,
     port,
     token,
     async close() {
-      watcher.stop();
+      clearInterval(sessionsTimer);
+      sessions.stopAll();
+      clearTimeout(scheduledSessions);
+      clearTimeout(scheduledChat);
       clearTimeout(scheduled);
       for (const client of sockets.clients) client.terminate();
-      await Promise.all([host.stop(), server.close()]);
+      await Promise.all([closeWorkspace(current), server.close()]);
     },
   };
 }

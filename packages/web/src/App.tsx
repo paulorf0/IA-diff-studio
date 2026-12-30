@@ -1,37 +1,29 @@
-import { lazy, Suspense, useState, useSyncExternalStore } from "react";
-import type { AppState } from "@studio/server/protocol";
+import { lazy, Suspense, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import type { AppState, ChatState, SessionInfo } from "@studio/server/protocol";
+import { ApprovalCard, showApproval } from "./ApprovalCard.tsx";
+import { Chat, focusMessage } from "./Chat.tsx";
+import { buildPrompt, useComments, type Comment } from "./comments.ts";
 import type { Connection } from "./connection.ts";
+import { Icon, type IconName } from "./Icon.tsx";
+import { rememberRecent } from "./recents.ts";
+import { RepoPicker } from "./RepoPicker.tsx";
+import { SessionSwitcher } from "./SessionSwitcher.tsx";
+import { countSessions, isWorking, needsYou } from "./sessions.ts";
+import { SessionsView } from "./views/SessionsView.tsx";
 import { TableView } from "./views/TableView.tsx";
 import { TextView } from "./views/TextView.tsx";
 
 const DiffView = lazy(() => import("./views/DiffView.tsx"));
 
-type Panel = AppState["panels"][number];
+/** Aba que não vem de um plugin; os ids dos painéis sempre têm ponto. */
+const SESSIONS = "sessoes";
 
 const pluginOf = (id: string) => id.split(".")[0];
 
-function PanelContent({ panel, connection }: { panel: Panel; connection: Connection }) {
-  const { view } = panel;
-  if (!view) return <p className="empty">Carregando…</p>;
-  switch (view.type) {
-    case "text":
-      return <TextView markdown={view.markdown} />;
-    case "table":
-      return <TableView columns={view.columns} rows={view.rows} />;
-    case "diff":
-      return (
-        <Suspense fallback={<p className="empty">Carregando editor…</p>}>
-          <DiffView diff={view.diff} revision={panel.revision} connection={connection} />
-        </Suspense>
-      );
-  }
-}
-
 export function App({ connection }: { connection: Connection }) {
-  const { status, app } = useSyncExternalStore(connection.subscribe, connection.getSnapshot);
-  const [selected, setSelected] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
+  const { status, app, chat, sessions } = useSyncExternalStore(connection.subscribe, connection.getSnapshot);
+  /** Texto ainda não enviado de cada sessão. */
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
   if (!app) {
     return (
       <p className="empty">
@@ -41,43 +33,252 @@ export function App({ connection }: { connection: Connection }) {
       </p>
     );
   }
+  return (
+    <Workspace
+      key={app.repo.root} app={app} chat={chat} sessions={sessions} offline={status !== "open"} connection={connection}
+      draft={(chat && drafts[chat.sessionId]) ?? ""}
+      onDraft={(text) => chat && setDrafts((all) => ({ ...all, [chat.sessionId]: text }))}
+    />
+  );
+}
+
+type WorkspaceProps = {
+  app: AppState;
+  chat: ChatState | null;
+  sessions: SessionInfo[] | null;
+  offline: boolean;
+  connection: Connection;
+  draft: string;
+  onDraft: (text: string) => void;
+};
+
+function Workspace({ app, chat, sessions, offline, connection, draft, onDraft }: WorkspaceProps) {
+  const [selected, setSelected] = useState<string | null>(null);
+  const [chatOpen, setChatOpen] = useState(true);
+  const [commentsOpen, setCommentsOpen] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [opening, setOpening] = useState<string | null>(null);
+  /** Sessão que recebeu comentários sem estar aberta. */
+  const [sentTo, setSentTo] = useState<SessionInfo | null>(null);
+  const { root, name, branch, projects } = app.repo;
+  const gitProjects = projects.filter((project) => project.branch !== null).length;
+  const branchLabel = branch ?? (gitProjects === 1 ? "1 projeto" : `${gitProjects} projetos`);
+  const branchIcon = branch === null ? "folder" : "branch";
+  const comments = useComments(root);
+  useEffect(() => rememberRecent({ name, path: root }), [name, root]);
 
   const panels = [...app.panels].sort((a, b) => a.id.localeCompare(b.id));
   const panel = panels.find((item) => item.id === selected) ?? panels[0];
   const commands = app.commands.filter((command) => panel && pluginOf(command.id) === pluginOf(panel.id));
   const problems = app.plugins.filter((plugin) => plugin.error);
+  const approval = chat?.approvals[0];
+  const inSessions = selected === SESSIONS;
+  const waiting = sessions?.filter(needsYou).length ?? 0;
+  const working = sessions?.filter(isWorking).length ?? 0;
+  const currentSession = sessions?.find(({ id }) => id === chat?.sessionId);
+  const title = currentSession?.title ?? "Nova sessão";
 
-  const run = (id: string) => {
+  const report = (request: Promise<unknown>) => {
     setError(null);
-    connection.request("command", { id, args: null }).catch((reason: Error) => setError(reason.message));
+    request.catch((reason: Error) => setError(reason.message));
   };
+  const run = (id: string) => report(connection.request("command", { id, args: null }));
+  const askClaude = () => {
+    setChatOpen(true);
+    requestAnimationFrame(focusMessage);
+  };
+  const showSession = () => {
+    setSelected(null);
+    askClaude();
+  };
+  const sendComments = async (list: Comment[], session?: SessionInfo) => {
+    const target = session ?? currentSession;
+    const text = buildPrompt(list, root, target?.root ?? root);
+    await connection.request("claude.send", session ? { text, session: session.id } : { text });
+    setSentTo(session && session.id !== chat?.sessionId ? session : null);
+  };
+  const openSession = (id: string) => {
+    setSwitcherOpen(false);
+    setSentTo(null);
+    if (id === chat?.sessionId) return showSession();
+    setOpening(id);
+    report(connection.request("sessions.open", { session: id }).then(showSession).finally(() => setOpening(null)));
+  };
+  const createSession = () => {
+    setSwitcherOpen(false);
+    report(connection.request("sessions.create", {}).then(showSession));
+  };
+  const showSessions = () => {
+    setSwitcherOpen(false);
+    setSelected(SESSIONS);
+  };
+
+  const card = chat && approval && (
+    <ApprovalCard
+      key={approval.id}
+      approval={approval}
+      total={chat.approvals.length}
+      offline={offline}
+      onAnswer={(allow) => report(connection.request("claude.answer", { approvalId: approval.id, allow }))}
+    />
+  );
+
+  const renderPanel = (): ReactNode => {
+    if (inSessions) {
+      return (
+        <SessionsView
+          sessions={sessions} connection={connection} offline={offline} opening={opening} report={report}
+          onOpen={openSession} onCreate={createSession}
+        />
+      );
+    }
+    if (!panel) return <div className="page"><p className="empty">Nenhum painel.</p>{card}</div>;
+    const { view } = panel;
+    if (view?.type === "diff") {
+      return (
+        <Suspense fallback={<p className="empty">Carregando editor…</p>}>
+          <DiffView
+            diff={view.diff}
+            repo={app.repo}
+            revision={panel.revision}
+            connection={connection}
+            offline={offline}
+            comments={comments}
+            commentsOpen={commentsOpen}
+            onToggleComments={() => setCommentsOpen(!commentsOpen)}
+            onSendComments={sendComments}
+            sessions={sessions ?? []}
+            currentSessionId={chat?.sessionId}
+            commands={commands}
+            onCommand={run}
+            onAskClaude={askClaude}
+            approval={card}
+          />
+        </Suspense>
+      );
+    }
+    return (
+      <div className="page">
+        <div className="panel-bar">
+          <h2>{panel.title}</h2>
+          {commands.map(({ id, title }) => <button key={id} className="button" onClick={() => run(id)}>{title}</button>)}
+        </div>
+        {!view ? <p className="empty">Carregando…</p>
+          : view.type === "table" ? <TableView columns={view.columns} rows={view.rows} />
+          : <TextView markdown={view.markdown} />}
+        {card}
+      </div>
+    );
+  };
+
+  const panelTab = (item: (typeof panels)[number]) => (
+    <button key={item.id} aria-current={!inSessions && item.id === panel?.id} onClick={() => setSelected(item.id)}>{item.title}</button>
+  );
 
   return (
     <div className="app">
-      <header>
-        <strong title={app.repo.root}>{app.repo.name}</strong>
-        <span className="branch">{app.repo.branch}</span>
-        <nav>
-          {panels.map((item) => (
-            <button key={item.id} aria-current={item.id === panel?.id} onClick={() => setSelected(item.id)}>
-              {item.title}
-            </button>
-          ))}
+      <header className="topbar">
+        <button className="repo" title={`${root}\nClique para abrir outra pasta`} aria-haspopup="dialog" disabled={offline} onClick={() => setPickerOpen(true)}>
+          <Icon name="folder" />{name}<Icon name="down" size={12} />
+        </button>
+        {pickerOpen && (
+          <RepoPicker currentRoot={root} connection={connection} onClose={() => setPickerOpen(false)} />
+        )}
+        <span className="branch"><Icon name={branchIcon} />{branchLabel}</span>
+        <nav aria-label="Painéis">
+          {panels.slice(0, 1).map(panelTab)}
+          <button aria-current={inSessions} onClick={showSessions}>
+            Sessões{waiting > 0 && <span className="badge" aria-label={`${waiting} esperando você`}>{waiting}</span>}
+          </button>
+          {panels.slice(1).map(panelTab)}
         </nav>
-        <div className="commands">
-          {commands.map((command) => (
-            <button key={command.id} onClick={() => run(command.id)}>{command.title}</button>
-          ))}
-        </div>
+        <button
+          className="toggle"
+          aria-pressed={!inSessions && commentsOpen && comments.comments.length > 0}
+          disabled={comments.comments.length === 0}
+          title={comments.comments.length === 0 ? "Clique no número de uma linha para comentar" : undefined}
+          onClick={() => {
+            setCommentsOpen(inSessions || !commentsOpen);
+            if (inSessions) setSelected(null);
+          }}
+        >
+          <Icon name="comment" />Comentários <span className="count">{comments.comments.length}</span>
+        </button>
+        <button className="toggle" aria-pressed={!inSessions && chatOpen} onClick={() => (inSessions ? showSession() : setChatOpen(!chatOpen))}>
+          <Icon name="terminal" />Claude
+        </button>
       </header>
-      {status !== "open" && <p className="notice" role="alert">Conexão perdida. Tentando de novo…</p>}
-      {error && <p className="notice" role="alert">{error}</p>}
+      {offline && (
+        <p className="notice" role="alert">
+          <Icon name="offline" />
+          <span><b>Conexão perdida.</b> Tentando de novo a cada 2 segundos. O diff pode estar desatualizado; seus comentários continuam guardados.</span>
+        </p>
+      )}
+      {error && (
+        <p className="notice" role="alert">
+          <Icon name="warning" /><span>{error}</span>
+          <button className="icon-button" aria-label="Fechar aviso" onClick={() => setError(null)}><Icon name="close" /></button>
+        </p>
+      )}
+      {sentTo && (
+        <p className="notice sent" role="status">
+          <Icon name="check" /><span>Enviado para <b>{sentTo.title}</b>.</span>
+          <button className="button" disabled={offline} onClick={() => openSession(sentTo.id)}>Abrir sessão</button>
+          <button className="icon-button" aria-label="Fechar aviso" onClick={() => setSentTo(null)}><Icon name="close" /></button>
+        </p>
+      )}
       {problems.map((plugin) => (
-        <p key={plugin.id} className="notice" role="alert">Plugin {plugin.name}: {plugin.error}</p>
+        <p key={plugin.id} className="notice" role="alert">
+          <Icon name="warning" /><span><b>Plugin {plugin.name}:</b> {plugin.error}</span>
+        </p>
       ))}
       <main>
-        {panel ? <PanelContent key={panel.id} panel={panel} connection={connection} /> : <p className="empty">Nenhum painel.</p>}
+        <div className="panel">{renderPanel()}</div>
+        {chat && chatOpen && !inSessions && (
+          <Chat
+            chat={chat} title={title} draft={draft} offline={offline} connection={connection} onDraft={onDraft}
+            onSwitch={() => setSwitcherOpen(true)} onCreate={createSession} onClose={() => setChatOpen(false)}
+          />
+        )}
       </main>
+      {switcherOpen && (
+        <SessionSwitcher
+          title="Trocar de sessão" sessions={sessions ?? []} currentId={chat?.sessionId}
+          onChoose={({ id }) => openSession(id)} onClose={() => setSwitcherOpen(false)}
+          footer={
+            <>
+              <button className="link" onClick={createSession}>Nova sessão</button>
+              <button className="link" onClick={showSessions}>Todas as sessões</button>
+            </>
+          }
+        />
+      )}
+      <footer className="statusbar">
+        <span><Icon name={branchIcon} size={14} />{branchLabel}</span>
+        <span className="space" />
+        {!offline && waiting > 0 && (inSessions || !approval) && (
+          <button onClick={showSessions}>{waiting === 1 ? "1 sessão precisa" : `${waiting} sessões precisam`} de você</button>
+        )}
+        {!offline && working > (chat?.running && !approval ? 1 : 0) && <span><Icon name="clock" size={14} />{countSessions(working)} trabalhando</span>}
+        {chat && <ClaudeStatus chat={chat} offline={offline} canAnswer={!inSessions} />}
+      </footer>
     </div>
   );
+}
+
+function describeStatus({ running, queue, items }: ChatState, offline: boolean): [IconName, string] {
+  if (offline) return ["offline", "Claude indisponível"];
+  if (running) return ["clock", `Claude trabalhando${queue.length > 0 ? `, ${queue.length} na fila` : ""}`];
+  if (items.at(-1)?.type === "login") return ["warning", "Claude sem login"];
+  return ["check", "Claude pronto"];
+}
+
+function ClaudeStatus({ chat, offline, canAnswer }: { chat: ChatState; offline: boolean; canAnswer: boolean }) {
+  if (!offline && canAnswer && chat.approvals.length > 0) {
+    return <button className="waiting" onClick={showApproval}><Icon name="shield" size={14} />Claude aguarda sua aprovação</button>;
+  }
+  const [icon, text] = describeStatus(chat, offline);
+  return <span role="status"><Icon name={icon} size={14} />{text}</span>;
 }

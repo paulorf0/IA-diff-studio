@@ -13,6 +13,9 @@ export function createPluginSide(plugin: Plugin, call: HostCall): PluginInstance
   const send = async (method: string, params: unknown) => toJson(await call(method, toJson(params)));
 
   const ctx: PluginContext = {
+    claude: {
+      ask: async (options) => (await send("claude.ask", options)) as string,
+    },
     commands: {
       async register({ id, title }, handler) {
         if (commands.has(id)) throw new Error(`comando "${id}" já registrado`);

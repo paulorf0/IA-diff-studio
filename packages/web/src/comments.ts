@@ -1,0 +1,55 @@
+import { useEffect, useState } from "react";
+import type { DiffTarget } from "@studio/plugin-api";
+import type { LineSelection } from "./views/DiffEditor.tsx";
+
+export type Comment = { id: string; target: DiffTarget; path: string; lines: LineSelection; text: string };
+
+/** Só o que não dá para ler direto do arquivo precisa dizer de qual versão é. */
+const versionLabels: Record<DiffTarget, Record<LineSelection["side"], string>> = {
+  working: { original: " (último commit)", modified: "" },
+  staged: { original: " (último commit)", modified: " (stage)" },
+  unstaged: { original: " (stage)", modified: "" },
+};
+
+export const describeLines = ({ startLine, endLine }: LineSelection) =>
+  startLine === endLine ? `linha ${startLine}` : `linhas ${startLine}–${endLine}`;
+
+/** O Claude procura o arquivo a partir da pasta da sessão, que pode não ser a pasta aberta. */
+function pathFrom(sessionRoot: string, repoRoot: string, path: string): string {
+  const clean = (dir: string) => dir.replaceAll("\\", "/").replace(/\/$/, "");
+  const full = `${clean(repoRoot)}/${path}`;
+  const base = `${clean(sessionRoot)}/`;
+  const isWindows = /^[a-z]:/i.test(full);
+  const isInside = isWindows ? full.toLowerCase().startsWith(base.toLowerCase()) : full.startsWith(base);
+  return isInside ? full.slice(base.length) : full;
+}
+
+/** Só a referência: o Claude lê o arquivo se precisar, e assim a mensagem gasta menos tokens. */
+export function buildPrompt(comments: Comment[], repoRoot: string, sessionRoot: string): string {
+  return comments.map(({ target, path, lines: { side, startLine, endLine }, text }) => {
+    const range = startLine === endLine ? startLine : `${startLine}-${endLine}`;
+    return `${pathFrom(sessionRoot, repoRoot, path)}:${range}${versionLabels[target][side]}\n${text}`;
+  }).join("\n\n");
+}
+
+function readComments(key: string): Comment[] {
+  try {
+    return JSON.parse(sessionStorage.getItem(key) ?? "[]") as Comment[];
+  } catch {
+    return [];
+  }
+}
+
+/** Guarda na aba os comentários ainda não enviados, para sobreviverem à troca de painel e a um F5. */
+export function useComments(repoRoot: string) {
+  const key = `studio-comments:${repoRoot}`;
+  const [comments, setComments] = useState(() => readComments(key));
+  useEffect(() => sessionStorage.setItem(key, JSON.stringify(comments)), [key, comments]);
+
+  return {
+    comments,
+    save: (comment: Comment) => setComments((all) =>
+      all.some(({ id }) => id === comment.id) ? all.map((item) => (item.id === comment.id ? comment : item)) : [...all, comment]),
+    remove: (ids: string[]) => setComments((all) => all.filter(({ id }) => !ids.includes(id))),
+  };
+}

@@ -1,7 +1,7 @@
 import { readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import type {
-  EventMap, GitApi, Json, PanelView, PluginManifest, PluginRuntime,
+  ClaudeApi, EventMap, GitApi, Json, PanelView, PluginManifest, PluginRuntime,
 } from "@studio/plugin-api";
 import { toJson } from "./json.ts";
 import { describeIssues, readManifest } from "./manifest.ts";
@@ -25,7 +25,7 @@ export type PanelInfo = {
 };
 
 export type HostOptions = {
-  services: { git: GitApi };
+  services: { git: GitApi; claude: ClaudeApi };
   runtimes?: Record<PluginRuntime, Runtime>;
   timeoutMs?: number;
 };
@@ -201,6 +201,7 @@ export class PluginHost {
   }
 
   readonly #handlers: Handlers = {
+    "claude.ask": (_plugin, options) => this.#services.claude.ask(options),
     "commands.register": (plugin, { id: localId, title }) => {
       const id = `${plugin.manifest.id}.${localId}`;
       if (this.#commands.has(id)) throw new Error(`comando "${id}" já registrado`);

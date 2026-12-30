@@ -20,6 +20,7 @@ async function start(t: TestContext) {
     webDir: dir,
     port: 0,
     pollMs: 50,
+    claude: { listModels: async () => [] },
   });
   t.after(async () => {
     await app.close();

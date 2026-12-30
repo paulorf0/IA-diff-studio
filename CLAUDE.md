@@ -1,0 +1,87 @@
+# claude-diff-studio
+
+App local que mostra no navegador o diff ao vivo de um repositório git, com chat do Claude e plugins.
+Monorepo npm em TypeScript (ESM), Node >= 24. O Node executa o `.ts` direto; só `web` tem build.
+
+Regras de camadas, de TypeScript e onde colocar cada mudança: skill `arquitetura`. Leia antes de criar
+ou alterar plugin, serviço, painel ou a API.
+
+## Comandos
+
+- `npm run typecheck`, `npm run lint`, `npm test`: rodar os três antes de concluir
+- Um arquivo de teste: `node --test packages/server/test/git.test.ts` (filtro: `--test-name-pattern="..."`)
+- `npm run build`: necessário após mudar `packages/web`, pois o servidor entrega `packages/web/dist`
+- `npm start -- <repo> [--port n] [--no-open]`: sem recarga automática
+- **Reiniciar o app é parte da tarefa:** se a mudança precisar disso (servidor, core ou plugins), faça sem esperar o usuário pedir.
+  Encerre só o `cli.ts` que estiver rodando e inicie de novo em segundo plano, com a mesma pasta e porta. Se só `web` mudou,
+  basta o build e recarregar a página. Se houver sessão do Claude trabalhando nele, avise antes, porque reiniciar a interrompe
+- Se `node` não for encontrado no Windows, ele está em `C:\Program Files\nodejs`
+
+## Onde está cada coisa
+
+| Assunto | Arquivo |
+|---|---|
+| Contrato dos plugins (`PluginContext`, eventos) | `packages/plugin-api/src/plugin.ts` |
+| Tipos de painel, git e manifesto | `packages/plugin-api/src/{panels,git,manifest}.ts` |
+| Ciclo de vida, comandos, painéis e eventos dos plugins | `packages/core/src/host.ts` |
+| Mensagens plugin → app: validação e permissões | `packages/core/src/messages.ts` |
+| `ctx` entregue ao plugin | `packages/core/src/context.ts` |
+| HTTP, WebSocket, ligação dos serviços e troca de repositório | `packages/server/src/app.ts` |
+| Navegação pelas pastas do computador | `packages/server/src/folders.ts` |
+| Mensagens navegador ↔ servidor, `AppState`, `ChatState` | `packages/server/src/protocol.ts` |
+| Uma sessão do Claude: chat, aprovações, modelos e login (Agent SDK) | `packages/server/src/claude.ts` |
+| Todas as sessões: lista, troca, busca e arrumação | `packages/server/src/sessions.ts`; o acesso ao disco em `session-files.ts` |
+| Conversa gravada em disco → itens do chat, trecho da busca | `packages/server/src/transcript.ts` |
+| Leitura do diff e recusa de mudanças | `packages/server/src/git.ts` |
+| Pasta com vários projetos: junta os repositórios em um diff só | `packages/server/src/repo-group.ts` |
+| Detecção de mudanças por consulta periódica | `packages/server/src/watcher.ts` |
+| Token, Host e Origin | `packages/server/src/security.ts` |
+| Layout e escolha da view por tipo de painel | `packages/web/src/App.tsx` |
+| Cliente WebSocket e estado da interface | `packages/web/src/connection.ts` |
+| Diff: abas, lista de arquivos e editor | `packages/web/src/views/{DiffView,FileList,DiffEditor}.tsx` |
+| Troca de repositório: painel e lista de recentes | `packages/web/src/{RepoPicker.tsx,recents.ts}` |
+| Separação da lista de arquivos por projeto ou pasta | `packages/web/src/groups.ts` |
+| Pedido de aprovação do Claude | `packages/web/src/ApprovalCard.tsx` |
+| Aba Sessões: filtros, lista e seleção | `packages/web/src/views/SessionsView.tsx`; o painel da direita em `SessionDetail.tsx` |
+| Lista para escolher uma sessão: trocar ou receber comentários | `packages/web/src/SessionSwitcher.tsx` |
+| Grupos, horários e situações das sessões | `packages/web/src/sessions.ts` |
+| Cores e layout (só tema escuro) | `packages/web/src/styles.css`; as do editor em `monaco.ts` |
+| Comentários do diff: armazenamento e texto enviado ao Claude | `packages/web/src/comments.ts` |
+| Comentários do diff: formulário e lista | `packages/web/src/views/{CommentBox,CommentList}.tsx` |
+| Recursos e linguagens do Monaco | `packages/web/src/monaco.ts` |
+
+## Fluxos
+
+- **Diff ao vivo:** `watcher` → `host.emit("repo:changed")` → plugin chama `ctx.git.diff` e `ctx.panels.update`
+  → `host.onChange` → `app.ts` envia o `state` inteiro → React redesenha.
+- **Conteúdo de um arquivo:** não vem no `state`; `DiffView` pede `git.file` quando o arquivo ou `revision` muda.
+- **Chat:** `claude.send` entra na fila do `ClaudeService` da sessão aberta; cada mudança reenvia o `ChatState` inteiro.
+- **Sessões:** a lista junta o que o Claude Code grava no computador, relido a cada 10 s, com as sessões usadas aqui, que têm
+  um `ClaudeService` cada e continuam trabalhando quando outra é aberta. Sessão aberta em outro programa aparece como parada.
+- **Abrir sessão:** `sessions.open` carrega a conversa do disco e, se a pasta dela estiver fora da aberta, troca de repositório.
+- **Troca de repositório:** `repo.open` encerra o `Workspace` atual em `app.ts`, carrega os plugins no novo e só então envia o
+  `state`. As sessões continuam, e cada repositório lembra a última aberta nele; os recentes ficam no `localStorage`.
+- **Pasta sem git:** `repo.open` responde `needsGit`; só com `create`, após o usuário confirmar, `GitRepo.create` cria o
+  repositório com um primeiro commit. Se a pasta já tiver repositórios dentro, abre todos juntos, sem criar nada.
+- **Comentários:** ficam no `sessionStorage` da aba até o envio; os escolhidos (um, alguns ou todos) saem em um só `claude.send`.
+  Vão para a sessão aberta ou, por "Enviar para…", para outra, que recebe sem ser aberta. O caminho do arquivo segue a pasta dela.
+- **Modo de aprovação:** `ask` ou `auto` (`permissionMode` do SDK), por sessão; as novas herdam o da aberta. É a única opção que
+  vale no meio de uma resposta.
+
+## Receitas
+
+- **Novo pedido do navegador:** `requestSchema` e `Results` em `protocol.ts`, `handlers` em `app.ts`,
+  chamada com `connection.request(...)`.
+- **Nova permissão:** tipo em `plugin-api/src/manifest.ts`, schema em `core/src/manifest.ts` e
+  `requiredPermission` em `core/src/messages.ts`.
+- **Novo evento:** `EventMap` em `plugin-api/src/plugin.ts`, enum de `events.on` em `messages.ts` e `host.emit` no servidor.
+
+## Cuidados
+
+- Ids de comandos e painéis são locais no plugin e viram `plugin.id` no app; `App.tsx` usa o prefixo para
+  mostrar só os comandos do plugin do painel aberto.
+- `web` importa só tipos do servidor; por isso `WS_PROTOCOL` é repetido em `connection.ts`.
+- `ANTHROPIC_API_KEY` só vai para o SDK no modo `api`; no modo assinatura é removida do ambiente, para não gerar cobrança.
+- Conteúdo de arquivo sai com `\n`, mesmo que o original use CRLF, e tem limite de 2 MB.
+- Os testes não chamam o Claude real nem leem as conversas do computador: use `query`, `listModels` e `files` simulados.
+- Textos da interface, erros, comentários e nomes de testes em português.

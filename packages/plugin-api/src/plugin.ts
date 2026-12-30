@@ -1,3 +1,4 @@
+import type { ClaudeApi } from "./claude.ts";
 import type { GitApi } from "./git.ts";
 import type { Json } from "./json.ts";
 import type { PanelsApi } from "./panels.ts";
@@ -5,7 +6,7 @@ import type { PanelsApi } from "./panels.ts";
 export type CommandHandler = (args: Json) => Json | void | Promise<Json | void>;
 
 export interface CommandsApi {
-  /** O `id` é local: "atualizar" no plugin "resumo" vira "resumo.atualizar". */
+  /** O `id` é local: "staged" no plugin "diff" vira "diff.staged". */
   register(command: { id: string; title: string }, handler: CommandHandler): Promise<void>;
   /** Chama um comando de qualquer plugin pelo id completo. */
   execute(fullId: string, args?: Json): Promise<Json>;
@@ -24,6 +25,7 @@ export interface EventsApi {
 }
 
 export interface PluginContext {
+  claude: ClaudeApi;
   commands: CommandsApi;
   events: EventsApi;
   git: GitApi;

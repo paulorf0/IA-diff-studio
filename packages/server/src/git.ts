@@ -1,14 +1,41 @@
 import { execFile } from "node:child_process";
-import { lstat, readFile, readlink } from "node:fs/promises";
+import { appendFile, lstat, mkdir, readFile, readlink, rm } from "node:fs/promises";
 import path from "node:path";
 import type { Diff, DiffFile, DiffTarget, FileStatus, FileVersions, GitApi } from "@studio/plugin-api";
+import { mapLimited } from "./concurrency.ts";
+import { isTooBroad } from "./folders.ts";
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const MAX_OUTPUT_BYTES = 256 * 1024 * 1024;
+const MAX_NEW_REPO_FILES = 20_000;
+const MAX_NEW_REPO_BYTES = 1024 * 1024 * 1024;
+const NEW_REPO_EXCLUDES = ["node_modules/", ".venv/", ".env", ".env.*", "!.env.example"];
 
 type Content = { text: string } | { omitted: NonNullable<FileVersions["omitted"]> } | null;
 
-export type RepoInfo = { root: string; name: string; branch: string };
+export type Project = {
+  /** Relativo à pasta aberta, com "/". */
+  path: string;
+  /** `null` quando a pasta não tem git ou houve erro. */
+  branch: string | null;
+  error: string | null;
+};
+
+export type RepoInfo = {
+  root: string;
+  name: string;
+  /** `null` quando a pasta aberta reúne vários projetos. */
+  branch: string | null;
+  /** Vazio quando a pasta aberta é um repositório. */
+  projects: Project[];
+};
+
+export interface Repo extends GitApi {
+  readonly root: string;
+  info(): Promise<RepoInfo>;
+  discard(options: { target: DiffTarget; path: string }): Promise<void>;
+  fingerprint(): Promise<string>;
+}
 
 function runGit(cwd: string, args: string[], maxBuffer = MAX_OUTPUT_BYTES): Promise<Buffer> {
   return new Promise((resolve, reject) => {
@@ -40,18 +67,6 @@ function toContent(buffer: Buffer): Content {
 function countLines(text: string): number {
   if (text === "") return 0;
   return text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
-}
-
-async function mapLimited<T, R>(items: T[], limit: number, run: (item: T) => Promise<R>): Promise<R[]> {
-  const results: R[] = new Array(items.length);
-  let next = 0;
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (next < items.length) {
-      const index = next++;
-      results[index] = await run(items[index]!);
-    }
-  }));
-  return results;
 }
 
 const statuses: Record<string, FileStatus> = { A: "added", C: "added", D: "deleted", R: "renamed" };
@@ -103,28 +118,80 @@ function statusPaths(tokens: string[]): string[] {
   return paths;
 }
 
-export class GitRepo implements GitApi {
+/** `null` quando a pasta não está em um repositório. */
+async function findRoot(dir: string): Promise<string | null> {
+  const info = await lstat(dir).catch(() => null);
+  if (!info) throw new Error(`a pasta "${dir}" não existe`);
+  try {
+    const output = await runGit(dir, ["rev-parse", "--show-toplevel"]);
+    return path.resolve(output.toString("utf8").replace(/\r?\n$/, ""));
+  } catch (error) {
+    if ((error as Error).message.includes("not a git repository")) return null;
+    throw error;
+  }
+}
+
+/** Deixa os arquivos atuais em um primeiro commit, para o diff mostrar só o que mudar depois. */
+async function commitCurrentFiles(dir: string): Promise<void> {
+  const exclude = (lines: string[]) => appendFile(path.join(dir, ".git", "info", "exclude"), `\n${lines.join("\n")}\n`);
+  await mkdir(path.join(dir, ".git", "info"), { recursive: true });
+  await exclude(NEW_REPO_EXCLUDES);
+
+  const found = splitNul(await runGit(dir, ["ls-files", "--others", "--exclude-standard", "-z"]));
+  // Repositórios dentro da pasta aparecem com barra no fim e continuam separados.
+  const nested = found.filter((name) => name.endsWith("/"));
+  if (nested.length > 0) await exclude(nested.map((name) => `/${name.replace(/[\\*?[\]]/g, "\\$&")}`));
+  const files = found.filter((name) => !name.endsWith("/"));
+  const tooBig = new Error("a pasta tem arquivos demais; escolha uma pasta de projeto dentro dela");
+  if (files.length > MAX_NEW_REPO_FILES) throw tooBig;
+  const sizes = await mapLimited(files, 32, async (name) => (await lstat(path.join(dir, name))).size);
+  if (sizes.reduce((total, size) => total + size, 0) > MAX_NEW_REPO_BYTES) throw tooBig;
+
+  await runGit(dir, ["add", "-A"]);
+  const identity = await Promise.all([["user.name", "Claude Diff Studio"], ["user.email", "studio@localhost"]].map(([key, value]) =>
+    runGit(dir, ["config", "--get", key!]).then(() => [], () => ["-c", `${key}=${value}`])));
+  await runGit(dir, [...identity.flat(), "commit", "-q", "--allow-empty", "-m", "chore: estado inicial"]);
+}
+
+export class GitRepo implements Repo {
   readonly root: string;
 
   private constructor(root: string) {
     this.root = root;
   }
 
+  static async find(dir: string): Promise<GitRepo | null> {
+    const root = await findRoot(dir);
+    return root === null ? null : new GitRepo(root);
+  }
+
   static async open(dir: string): Promise<GitRepo> {
-    let output: Buffer;
+    const repo = await GitRepo.find(dir);
+    if (!repo) throw new Error(`"${dir}" não é um repositório git`);
+    return repo;
+  }
+
+  /** Cria o repositório se a pasta ainda não estiver em um. */
+  static async create(dir: string): Promise<GitRepo> {
+    const existing = await GitRepo.find(dir);
+    if (existing) return existing;
+    if (isTooBroad(path.resolve(dir))) throw new Error("escolha uma pasta de projeto, não o disco ou a pasta pessoal inteira");
+    const gitDir = path.join(dir, ".git");
+    if (await lstat(gitDir).catch(() => null)) throw new Error(`"${gitDir}" já existe, mas não é um repositório válido`);
     try {
-      output = await runGit(dir, ["rev-parse", "--show-toplevel"]);
+      await runGit(dir, ["init", "-q"]);
+      await commitCurrentFiles(dir);
     } catch (error) {
-      if (!(error as Error).message.includes("not a git repository")) throw error;
-      throw new Error(`"${dir}" não é um repositório git`, { cause: error });
+      await rm(gitDir, { recursive: true, force: true, maxRetries: 5 });
+      throw error;
     }
-    return new GitRepo(path.resolve(output.toString("utf8").replace(/\r?\n$/, "")));
+    return GitRepo.open(dir);
   }
 
   async info(): Promise<RepoInfo> {
     const branch = await this.#git(["symbolic-ref", "--short", "-q", "HEAD"])
       .catch(() => this.#git(["rev-parse", "--short", "HEAD"]));
-    return { root: this.root, name: path.basename(this.root), branch: branch.toString("utf8").trim() };
+    return { root: this.root, name: path.basename(this.root), branch: branch.toString("utf8").trim(), projects: [] };
   }
 
   async diff({ target }: { target: DiffTarget }): Promise<Diff> {
@@ -139,10 +206,7 @@ export class GitRepo implements GitApi {
   }
 
   async file({ target, path: filePath }: { target: DiffTarget; path: string }): Promise<FileVersions> {
-    const { files } = await this.diff({ target });
-    const file = files.find((item) => item.path === filePath);
-    if (!file) throw new Error(`"${filePath}" não está no diff`);
-
+    const file = await this.#changedFile(target, filePath);
     const oldPath = file.oldPath ?? file.path;
     const [original, modified] = await Promise.all([
       file.status === "added" ? null
@@ -157,6 +221,31 @@ export class GitRepo implements GitApi {
     return { original: text(original), modified: text(modified), omitted: null };
   }
 
+  /**
+   * Desfaz a mudança mostrada no diff do mesmo `target`. Em "staged", só tira do stage;
+   * nos outros, altera o arquivo em disco e não há como recuperar.
+   */
+  async discard({ target, path: filePath }: { target: DiffTarget; path: string }): Promise<void> {
+    const file = await this.#changedFile(target, filePath);
+    const isNewPath = file.status === "added" || file.status === "renamed";
+    const previousPath = file.status === "added" ? null : file.oldPath ?? file.path;
+
+    if (target !== "staged" && (await this.#stat(file.path))?.isDirectory()) {
+      throw new Error(`"${file.path}" é uma pasta ou outro repositório git; recuse pelo terminal`);
+    }
+
+    const indexPaths = target !== "unstaged" ? [...new Set([file.path, previousPath ?? file.path])]
+      : isNewPath ? [file.path] : [];
+    if (indexPaths.length > 0) await this.#git(["--literal-pathspecs", "reset", "-q", "--", ...indexPaths]);
+    if (target === "staged") return;
+
+    if (isNewPath) await rm(path.join(this.root, file.path), { force: true });
+    if (previousPath === null) return;
+    // Um arquivo não rastreado pode ocupar o caminho antigo sem aparecer no diff; não o sobrescreve.
+    if (file.status !== "modified" && await this.#stat(previousPath)) return;
+    await this.#git(["--literal-pathspecs", "restore", "--worktree", "--", previousPath]);
+  }
+
   /** Muda sempre que o diff puder ter mudado: commit, stage ou conteúdo dos arquivos alterados. */
   async fingerprint(): Promise<string> {
     const output = await this.#git(["status", "--porcelain=v2", "--branch", "--untracked-files=all", "-z"]);
@@ -169,6 +258,17 @@ export class GitRepo implements GitApi {
 
   #git(args: string[], maxBuffer?: number): Promise<Buffer> {
     return runGit(this.root, args, maxBuffer);
+  }
+
+  async #changedFile(target: DiffTarget, filePath: string): Promise<DiffFile> {
+    const { files } = await this.diff({ target });
+    const file = files.find((item) => item.path === filePath);
+    if (!file) throw new Error(`"${filePath}" não está no diff`);
+    return file;
+  }
+
+  #stat(filePath: string) {
+    return lstat(path.join(this.root, filePath)).catch(() => null);
   }
 
   /** HEAD, ou a árvore vazia quando ainda não há commits. */
@@ -200,7 +300,7 @@ export class GitRepo implements GitApi {
 
   async #worktreeFile(filePath: string): Promise<Content> {
     const full = path.join(this.root, filePath);
-    const info = await lstat(full).catch(() => null);
+    const info = await this.#stat(filePath);
     if (!info) return null;
     if (info.isSymbolicLink()) return { text: await readlink(full) };
     if (info.isDirectory()) return { omitted: "submodule" };

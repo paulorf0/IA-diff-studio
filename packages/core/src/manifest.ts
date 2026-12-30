@@ -12,7 +12,7 @@ const manifestSchema = z.strictObject({
   apiVersion: z.literal(API_VERSION, `este app usa a versão ${API_VERSION} da API`),
   runtime: z.enum(["node"]),
   main: z.string().min(1),
-  permissions: z.array(z.enum(["git:read"])),
+  permissions: z.array(z.enum(["git:read", "claude:ask"])),
 }) satisfies z.ZodType<PluginManifest>;
 
 export function describeIssues(error: z.ZodError): string {

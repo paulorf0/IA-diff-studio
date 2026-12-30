@@ -18,7 +18,7 @@ O lint cobra essas regras. Se um plugin precisar de algo que a API não oferece,
 ## Onde colocar uma mudança
 
 - **Feature nova:** comece por um plugin.
-- **Plugin:** pasta em `plugins/` com `plugin.json` e `server.ts`. Use `plugins/resumo` como modelo.
+- **Plugin:** pasta em `plugins/` com `plugin.json` e `server.ts`. Use `plugins/diff` como modelo.
 - **Serviço (algo que plugins podem pedir):**
   1. Interface em `plugin-api`, incluída no `PluginContext`
   2. Mensagem e permissão em `core/src/messages.ts`

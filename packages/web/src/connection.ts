@@ -1,9 +1,9 @@
-import type { AppState, Request, Results, ServerMessage } from "@studio/server/protocol";
+import type { AppState, ChatState, Request, Results, ServerMessage, SessionInfo } from "@studio/server/protocol";
 
 const WS_PROTOCOL = "claude-diff-studio";
 const TOKEN_KEY = "studio-token";
 
-export type Snapshot = { status: "connecting" | "open" | "closed"; app: AppState | null };
+export type Snapshot = { status: "connecting" | "open" | "closed"; app: AppState | null; chat: ChatState | null; sessions: SessionInfo[] | null };
 
 type Pending = { resolve: (value: unknown) => void; reject: (error: Error) => void };
 type ParamsOf<M extends Request["method"]> = Extract<Request, { method: M }>["params"];
@@ -20,7 +20,7 @@ function readToken(): string {
 
 export class Connection {
   #socket: WebSocket | null = null;
-  #snapshot: Snapshot = { status: "connecting", app: null };
+  #snapshot: Snapshot = { status: "connecting", app: null, chat: null, sessions: null };
   #nextId = 1;
   readonly #token = readToken();
   readonly #pending = new Map<number, Pending>();
@@ -65,6 +65,14 @@ export class Connection {
   #receive(message: ServerMessage) {
     if (message.type === "state") {
       this.#update({ app: message.state });
+      return;
+    }
+    if (message.type === "chat") {
+      this.#update({ chat: message.chat });
+      return;
+    }
+    if (message.type === "sessions") {
+      this.#update({ sessions: message.sessions });
       return;
     }
     const pending = this.#pending.get(message.id);

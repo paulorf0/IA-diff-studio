@@ -1,7 +1,0 @@
-{
-  "name": "@studio-plugin/resumo",
-  "version": "0.1.0",
-  "private": true,
-  "type": "module",
-  "dependencies": { "@studio/plugin-api": "*" }
-}

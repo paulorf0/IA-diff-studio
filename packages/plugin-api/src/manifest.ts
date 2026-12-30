@@ -3,7 +3,7 @@ export const API_VERSION = 1;
 
 export type PluginRuntime = "node";
 
-export type Permission = "git:read";
+export type Permission = "git:read" | "claude:ask";
 
 export type PluginManifest = {
   /** Igual ao nome da pasta. */

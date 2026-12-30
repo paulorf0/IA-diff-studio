@@ -24,9 +24,45 @@ monaco.languages.setMonarchTokensProvider("json", {
   },
 });
 
-const dark = matchMedia("(prefers-color-scheme: dark)");
-const applyTheme = () => monaco.editor.setTheme(dark.matches ? "vs-dark" : "vs");
-applyTheme();
-dark.addEventListener("change", applyTheme);
+// As cores repetem as de styles.css, porque o Monaco não lê variáveis CSS.
+monaco.editor.defineTheme("studio", {
+  base: "vs-dark",
+  inherit: true,
+  rules: [
+    { token: "", foreground: "dcdfe3" },
+    { token: "keyword", foreground: "cba6ec" },
+    { token: "string", foreground: "e3bb78" },
+    { token: "number", foreground: "e3bb78" },
+    { token: "type", foreground: "74cbcd" },
+    { token: "tag", foreground: "74cbcd" },
+    { token: "attribute.name", foreground: "a3bdf2" },
+    { token: "attribute.value", foreground: "e3bb78" },
+    { token: "comment", foreground: "a7aeb7", fontStyle: "italic" },
+  ],
+  colors: {
+    "editor.background": "#1b1d20",
+    "editor.foreground": "#dcdfe3",
+    "editor.selectionBackground": "#6cb0f550",
+    "editorLineNumber.foreground": "#a7aeb7",
+    "editorLineNumber.activeForeground": "#dcdfe3",
+    "editorWidget.background": "#232629",
+    "editorWidget.border": "#3a3f45",
+    ...Object.fromEntries([1, 2, 3, 4, 5, 6].map((level) => [`editorBracketHighlight.foreground${level}`, "#dcdfe3"])),
+    "focusBorder": "#6cb0f5",
+    "diffEditor.border": "#3a3f45",
+    "diffEditor.diagonalFill": "#00000000",
+    // Transparentes, para não esconder a seleção.
+    "diffEditor.insertedLineBackground": "#1b9b342b",
+    "diffEditor.insertedTextBackground": "#7fd0911a",
+    "diffEditor.removedLineBackground": "#d7342c2b",
+    "diffEditor.removedTextBackground": "#f49a9222",
+    "diffEditor.unchangedRegionBackground": "#232629",
+    "diffEditor.unchangedRegionForeground": "#a7aeb7",
+    "diffEditor.unchangedRegionShadow": "#00000000",
+    "diffEditorOverview.insertedForeground": "#7fd091",
+    "diffEditorOverview.removedForeground": "#f49a92",
+  },
+});
+monaco.editor.setTheme("studio");
 
 export { monaco };

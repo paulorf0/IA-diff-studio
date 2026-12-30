@@ -13,7 +13,16 @@ const sharedDomPurify: Plugin = {
   },
 };
 
+/** O pacote de idioma pt-br do Monaco vem vazio; traduz só o texto que fica sempre visível. */
+const translateMonaco: Plugin = {
+  name: "translate-monaco",
+  transform(code, id) {
+    if (!id.includes("hideUnchangedRegionsFeature")) return null;
+    return { code: code.replaceAll("{0} hidden lines'", "{0} linhas sem mudança'").replace("'Show {0}", "'Mostrar {0}"), map: null };
+  },
+};
+
 export default defineConfig({
-  plugins: [sharedDomPurify, react()],
+  plugins: [sharedDomPurify, translateMonaco, react()],
   build: { chunkSizeWarningLimit: 5000 },
 });
