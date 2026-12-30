@@ -15,5 +15,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["packages/plugin-api", "packages/core", "plugins"]
+  "include": ["packages/plugin-api", "packages/core", "packages/server", "plugins"]
 }

@@ -30,7 +30,7 @@ export type FileVersions = {
   /** Conteúdo depois da mudança; `null` se foi apagado ou não é exibível. */
   modified: string | null;
   /** Motivo de o conteúdo não ser exibível, ou `null` se for. */
-  omitted: "binary" | "too-large" | null;
+  omitted: "binary" | "too-large" | "submodule" | null;
 };
 
 /** Exige a permissão "git:read". */
