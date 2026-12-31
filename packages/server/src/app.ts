@@ -7,6 +7,7 @@ import fastifyStatic from "@fastify/static";
 import Fastify from "fastify";
 import { WebSocketServer, type WebSocket } from "ws";
 import type { ClaudeService, ListModels, Query } from "./claude.ts";
+import { claudeInfo, type ClaudeInfo } from "./claude-info.ts";
 import { listFolders } from "./folders.ts";
 import { GitRepo, type Repo } from "./git.ts";
 import { requestSchema, WS_PROTOCOL, type AppState, type Request, type Results, type ServerMessage } from "./protocol.ts";
@@ -23,7 +24,7 @@ export type AppOptions = {
   port: number;
   pollMs?: number;
   /** Para testes: substitui o Claude real. */
-  claude?: { query?: Query; listModels?: ListModels; files?: SessionFiles };
+  claude?: { query?: Query; listModels?: ListModels; files?: SessionFiles; info?: ClaudeInfo };
 };
 
 /** O repositório aberto e o que depende dele. */
@@ -132,6 +133,8 @@ export async function startApp(options: AppOptions): Promise<App> {
     onChat: scheduleChat,
     onList: scheduleSessions,
   });
+  const info = options.claude?.info ?? claudeInfo;
+  const consultOptions = (resume = false) => sessions.current.consultOptions({ resume });
   const refreshSessions = () => sessions.refresh().catch(reportError);
   const sessionsTimer = setInterval(() => sockets.clients.size > 0 && void refreshSessions(), SESSIONS_POLL_MS);
 
@@ -243,12 +246,19 @@ export async function startApp(options: AppOptions): Promise<App> {
         return null;
       }
       if (switching) throw new Error("espere a troca de repositório terminar");
-      sessions.current.send(text);
+      await sessions.send(text);
       return null;
     },
     "claude.answer": async ({ approvalId, allow }) => (sessions.answer(approvalId, allow), null),
     "claude.configure": async (change) => (sessions.current.configure(change), null),
     "claude.stop": async () => (sessions.current.stop(), null),
+    "claude.context": () => info.context(consultOptions(true)),
+    "claude.usage": () => info.usage(consultOptions()),
+    "claude.skills": () => info.skills(consultOptions()),
+    "claude.setSkills": ({ names, enabled }) => info.setSkills(consultOptions(), names, enabled),
+    "claude.setClaudeAiSkills": ({ enabled }) => info.setClaudeAiSkills(consultOptions(), enabled),
+    "claude.mcp": () => info.mcp(consultOptions()),
+    "claude.setMcp": ({ name, enabled }) => info.setMcp(consultOptions(), name, enabled),
     "sessions.create": async () => {
       if (switching) throw new Error("espere a troca de repositório terminar");
       sessions.create();

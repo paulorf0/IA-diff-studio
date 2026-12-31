@@ -9,11 +9,14 @@ import type { ClaudeApi } from "@studio/plugin-api";
 import type {
   Approval, ApprovalMode, ChatItem, ChatState, ClaudeAuth, Effort, ModelOption, RewindPreview, RewindScope, SessionStatus,
 } from "./protocol.ts";
-import { describeInput } from "./transcript.ts";
+import { commandOutput, describeInput } from "./transcript.ts";
 
 const MAX_PREVIEW_BYTES = 2 * 1024 * 1024;
 
 const LOGIN_HELP = "O Claude Code não está logado. Rode `claude auth login` no terminal e envie de novo.";
+
+/** Faz perguntas em um formato que esta interface não mostra. */
+const HIDDEN_TOOLS = ["AskUserQuestion"];
 
 const DEFAULT_MODEL = "default";
 
@@ -32,7 +35,7 @@ type Input = Record<string, unknown>;
 export type Choice = { auth: ClaudeAuth; model: string; effort: Effort | null; mode: ApprovalMode };
 
 /** Abre o Claude Code sem enviar mensagem nem consumir uso. */
-async function withIdleClaude<T>(options: Options, run: (session: SDKQuery) => Promise<T>): Promise<T> {
+export async function withIdleClaude<T>(options: Options, run: (session: SDKQuery) => Promise<T>): Promise<T> {
   const abort = new AbortController();
   const noPrompt = async function* (): AsyncGenerator<never> {
     await new Promise((resolve) => abort.signal.addEventListener("abort", resolve, { once: true }));
@@ -216,10 +219,32 @@ export class ClaudeService implements ClaudeApi {
   }
 
   send(text: string): void {
+    const option = /^\/(model|effort)(?:\s+(.*))?$/.exec(text.trim());
+    if (option) {
+      this.#runOption(option[1]!, (option[2] ?? "").toLowerCase());
+      return;
+    }
     if (this.#rewinding) throw new Error("espere a volta terminar para enviar");
     this.#queue.push(text);
     if (!this.#abort) this.#finished = this.#runQueue();
     this.#onChange();
+  }
+
+  /** O Claude Code aplicaria `/model` e `/effort` só à própria mensagem, porque cada uma leva as opções daqui. */
+  #runOption(name: string, value: string): void {
+    const models = this.#models.get(this.#choice.auth);
+    if (!models) throw new Error("a lista de modelos ainda não foi carregada; tente de novo em instantes");
+    if (name === "model") {
+      const model = models.find((item) => item.id.toLowerCase() === value || item.name.toLowerCase() === value);
+      if (!model) throw new Error(`escolha um modelo: ${models.map(({ id }) => `/model ${id}`).join(", ")}`);
+      this.configure({ model: model.id });
+      return;
+    }
+    const efforts = models.find(({ id }) => id === this.#choice.model)?.efforts ?? [];
+    if (efforts.length === 0) throw new Error("o modelo escolhido não permite mudar o esforço");
+    const effort = efforts.find((level) => level === value);
+    if (!effort && value !== "auto") throw new Error(`escolha um esforço: ${["auto", ...efforts].map((level) => `/effort ${level}`).join(", ")}`);
+    this.configure({ effort: effort ?? null });
   }
 
   /** Vale a partir da próxima mensagem, menos o modo de aprovação, que muda na hora. */
@@ -422,6 +447,21 @@ export class ClaudeService implements ClaudeApi {
     return { cwd: this.#cwd, tools: [], settingSources: [], strictMcpConfig: true, persistSession: false };
   }
 
+  /** Para consultar o Claude Code como esta sessão o usa. Com `resume`, já com a conversa carregada. */
+  consultOptions({ resume }: { resume: boolean }): Options {
+    return {
+      cwd: this.#cwd,
+      ...this.#choiceOptions(this.#choice),
+      systemPrompt: { type: "preset", preset: "claude_code" },
+      disallowedTools: HIDDEN_TOOLS,
+      ...(resume && this.#saved ? { resume: this.#id, ...this.#resumePoint() } : {}),
+    };
+  }
+
+  #resumePoint(): Options {
+    return this.#resumeAt ? { resumeSessionAt: this.#resumeAt } : {};
+  }
+
   /** Sem as configurações, para não rodar os hooks de início de sessão. */
   #rewindOptions(): Options {
     return {
@@ -438,15 +478,14 @@ export class ClaudeService implements ClaudeApi {
       systemPrompt: { type: "preset", preset: "claude_code" },
       permissionMode: permissionModes[choice.mode],
       askWhenAutoModeCannotCheck: true,
-      // Faz perguntas em um formato que esta interface não mostra.
-      disallowedTools: ["AskUserQuestion"],
+      disallowedTools: HIDDEN_TOOLS,
       includePartialMessages: true,
       canUseTool: this.#requestApproval,
       enableFileCheckpointing: true,
       // Devolve cada mensagem enviada com o id dela, usado para voltar ou criar um fork.
       extraArgs: { "replay-user-messages": null },
       ...(this.#saved ? { resume: this.#id } : { sessionId: this.#id }),
-      ...(this.#resumeAt ? { resumeSessionAt: this.#resumeAt } : {}),
+      ...this.#resumePoint(),
     };
   }
 
@@ -479,8 +518,15 @@ export class ClaudeService implements ClaudeApi {
       this.#saved = true;
     } else if (message.type === "user" && "isReplay" in message && message.uuid) {
       this.#resumeAt = null;
+      const output = commandOutput(message.message.content);
       const sent = this.#items.findLast((item) => item.type === "user");
-      if (sent) sent.id = message.uuid;
+      if (output === null) {
+        if (sent) sent.id ??= message.uuid;
+        return;
+      }
+      // O id era do resumo que o `/compact` grava, não do comando.
+      delete sent?.id;
+      if (output) this.#items.push({ type: "assistant", text: output });
     } else if (message.type === "stream_event" && message.parent_tool_use_id === null) {
       const { event } = message;
       if (event.type === "content_block_start" && event.content_block.type === "text") {

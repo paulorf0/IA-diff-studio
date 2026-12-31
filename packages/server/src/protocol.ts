@@ -53,6 +53,15 @@ export const requestSchema = z.discriminatedUnion("method", [
     }),
   }),
   z.object({ id: z.number(), method: z.literal("claude.stop"), params: z.object({}) }),
+  z.object({ id: z.number(), method: z.literal("claude.context"), params: z.object({}) }),
+  z.object({ id: z.number(), method: z.literal("claude.usage"), params: z.object({}) }),
+  z.object({ id: z.number(), method: z.literal("claude.skills"), params: z.object({}) }),
+  /** Vale para todos os projetos, a partir da próxima mensagem. */
+  z.object({ id: z.number(), method: z.literal("claude.setSkills"), params: z.object({ names: z.array(z.string().min(1)).min(1), enabled: z.boolean() }) }),
+  z.object({ id: z.number(), method: z.literal("claude.setClaudeAiSkills"), params: z.object({ enabled: z.boolean() }) }),
+  z.object({ id: z.number(), method: z.literal("claude.mcp"), params: z.object({}) }),
+  /** Vale para a pasta da sessão aberta, a partir da próxima mensagem. */
+  z.object({ id: z.number(), method: z.literal("claude.setMcp"), params: z.object({ name: z.string().min(1), enabled: z.boolean() }) }),
   /** Começa uma sessão vazia no repositório aberto. */
   z.object({ id: z.number(), method: z.literal("sessions.create"), params: z.object({}) }),
   /** Abre também a pasta da sessão, se for outra. */
@@ -94,6 +103,13 @@ export type Results = {
   "claude.answer": null;
   "claude.configure": null;
   "claude.stop": null;
+  "claude.context": ContextReport;
+  "claude.usage": UsageReport;
+  "claude.skills": SkillList;
+  "claude.setSkills": SkillList;
+  "claude.setClaudeAiSkills": SkillList;
+  "claude.mcp": McpServer[];
+  "claude.setMcp": McpServer[];
   "sessions.create": null;
   "sessions.open": null;
   "sessions.preview": SessionPreview;
@@ -161,6 +177,52 @@ export type ModelOption = {
   efforts: Effort[];
   /** Aceita o modo de aprovação `auto`. */
   autoMode: boolean;
+};
+
+type Sized = { name: string; tokens: number };
+
+/** O que ocupa o contexto da sessão aberta. */
+export type ContextReport = {
+  model: string;
+  used: number;
+  limit: number;
+  percent: number;
+  /** `deferred` fica fora do contexto até ser usado; `buffer` é a reserva para compactar a conversa. */
+  parts: (Sized & { id: string | null; kind: "used" | "free" | "buffer" | "deferred" })[];
+  /** Arquivos de memória, como o CLAUDE.md. */
+  files: Sized[];
+};
+
+/** Com `model`, o limite é só daquele modelo. */
+export type UsageWindow = { period: "session" | "week"; model: string | null; percent: number; resetsAt: string | null };
+
+export type UsageReport = {
+  /** `null` quando não há limite do plano, como no uso pela API. */
+  windows: UsageWindow[] | null;
+  /** O que mais gastou neste computador nas últimas 24 horas. As partes se sobrepõem. */
+  lastDay: { requests: number; sessions: number; tips: { key: string; title: string; detail: string | null; percent: number }[] } | null;
+};
+
+export type SkillInfo = {
+  name: string;
+  description: string;
+  /** `own` são as do usuário, do projeto ou de plugins. */
+  origin: "builtin" | "claudeai" | "own";
+  /** Quanto ocupa em toda mensagem quando está ligada; `null` quando o Claude não a vê na lista. */
+  tokens: number | null;
+  enabled: boolean;
+};
+
+/** Sem `claudeAi`, as skills da conta do claude.ai não são baixadas nem listadas. */
+export type SkillList = { skills: SkillInfo[]; claudeAi: boolean };
+
+export type McpServer = {
+  name: string;
+  status: "connected" | "failed" | "needs-auth" | "pending" | "disabled";
+  /** Onde foi configurado, como `project` ou `claudeai`. */
+  scope: string | null;
+  error: string | null;
+  tools: number | null;
 };
 
 /** `answered` terminou e ainda não foi vista. Sessões abertas em outro programa aparecem como `idle`. */

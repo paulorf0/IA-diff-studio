@@ -1,3 +1,4 @@
+import { stripVTControlCharacters } from "node:util";
 import type { SessionMessage } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import type { ChatItem } from "./protocol.ts";
@@ -6,6 +7,8 @@ type Input = Record<string, unknown>;
 
 /** Textos que o Claude Code grava como mensagem do usuário, mas que não foram escritos por ele. */
 const INTERNAL = /^(<(command-|local-command-|bash-|task-notification)|\[Request interrupted)/;
+/** Um comando que vira pedido ao Claude, como `/init`. Os que só mostram algo, como `/context`, começam por `<command-name>`. */
+const COMMAND = /^<command-message>[\s\S]*?<\/command-message>\s*<command-name>([\s\S]*?)<\/command-name>(?:\s*<command-args>([\s\S]*?)<\/command-args>)?[\s\S]*$/;
 const REMINDERS = /<system-reminder>[\s\S]*?<\/system-reminder>/g;
 
 const messageSchema = z.object({ content: z.union([z.string(), z.array(z.unknown())]) });
@@ -21,6 +24,12 @@ export function describeInput(input: Input): string {
   return JSON.stringify(input);
 }
 
+/** A resposta de um comando como `/compact`, ou `null` se o conteúdo não for isso. */
+export function commandOutput(content: unknown): string | null {
+  const match = typeof content === "string" && /^<local-command-(stdout|stderr)>([\s\S]*)<\/local-command-\1>$/.exec(content.trim());
+  return match ? stripVTControlCharacters(match[2]!).trim() : null;
+}
+
 /** Converte a conversa gravada em disco para o formato do chat. */
 export function toItems(messages: SessionMessage[]): ChatItem[] {
   return messages.flatMap(({ type, uuid, message, parent_tool_use_id: parent }): ChatItem[] => {
@@ -32,7 +41,7 @@ export function toItems(messages: SessionMessage[]): ChatItem[] {
       const { data: block } = blockSchema.safeParse(raw);
       if (!block) return [];
       if (block.type === "tool_use") return [{ type: "tool", name: block.name, detail: describeInput(block.input) }];
-      const text = type === "user" ? block.text.replace(REMINDERS, "").trim() : block.text;
+      const text = type === "user" ? block.text.replace(REMINDERS, "").trim().replace(COMMAND, (_, name: string, args = "") => `${name} ${args}`.trim()) : block.text;
       return text.trim() === "" || (type === "user" && INTERNAL.test(text)) ? [] : [type === "user" ? { type, text, id: uuid } : { type, text }];
     });
   });

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { ChatItem, ChatState, Restored } from "@studio/server/protocol";
 import { approvalSubject, showApproval } from "./ApprovalCard.tsx";
+import { ClaudeInfoDialog, infoTabs, type InfoTab } from "./ClaudeInfoDialog.tsx";
 import { ClaudeOptions } from "./ClaudeOptions.tsx";
 import type { Connection } from "./connection.ts";
 import { Icon } from "./Icon.tsx";
@@ -41,7 +42,7 @@ export function ChatMessage({ item }: { item: ChatItem }) {
         </div>
       );
     case "assistant":
-      return <TextView markdown={item.text} />;
+      return <TextView markdown={item.text} breaks />;
     case "tool":
       return <div className="message tool" title={item.detail}><b>{item.name}</b> {item.detail}</div>;
     case "error":
@@ -69,6 +70,7 @@ export function Chat({ chat, title, draft, offline, connection, onDraft, onResto
   const [error, setError] = useState<string | null>(null);
   const [rewinding, setRewinding] = useState<{ id: string; text: string } | null>(null);
   const [forking, setForking] = useState(false);
+  const [infoTab, setInfoTab] = useState<InfoTab | null>(null);
   const list = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
   const approval = chat.approvals[0];
@@ -77,6 +79,7 @@ export function Chat({ chat, title, draft, offline, connection, onDraft, onResto
     atBottom.current = true;
     setError(null);
     setRewinding(null);
+    setInfoTab(null);
   }, [chat.sessionId]);
   useEffect(() => {
     if (atBottom.current) list.current?.scrollTo({ top: list.current.scrollHeight });
@@ -88,6 +91,13 @@ export function Chat({ chat, title, draft, offline, connection, onDraft, onResto
   };
   const send = async () => {
     if (draft.trim() === "") return;
+    // Fora do terminal, o Claude Code não abre estas telas.
+    const screen = /^\/(skills|mcp)$/.exec(draft.trim())?.[1];
+    if (screen) {
+      setInfoTab(screen as InfoTab);
+      onDraft("");
+      return;
+    }
     atBottom.current = true;
     if (await call(connection.request("claude.send", { text: draft }))) onDraft("");
   };
@@ -117,6 +127,11 @@ export function Chat({ chat, title, draft, offline, connection, onDraft, onResto
         </button>
         <button className="icon-button" aria-label="Nova sessão" title="Nova sessão" disabled={offline || chat.items.length === 0} onClick={onCreate}><Icon name="plus" /></button>
         <button className="icon-button" aria-label="Recolher conversa" title="Recolher conversa" onClick={onClose}><Icon name="right" /></button>
+      </div>
+      <div className="chat-tools" role="group" aria-label="Informações do Claude">
+        {infoTabs.map(({ id, label }) => (
+          <button key={id} aria-haspopup="dialog" disabled={offline} onClick={() => setInfoTab(id)}>{label}</button>
+        ))}
       </div>
       <div
         className="messages"
@@ -185,6 +200,11 @@ export function Chat({ chat, title, draft, offline, connection, onDraft, onResto
           <button className="button primary" disabled={offline} onClick={() => void send()}>Enviar</button>
         </div>
       </div>
+      {infoTab && (
+        <ClaudeInfoDialog
+          connection={connection} offline={offline} tab={infoTab} costUsd={chat.costUsd} onTab={setInfoTab} onClose={() => setInfoTab(null)}
+        />
+      )}
       {rewinding && (
         <RewindDialog
           connection={connection} session={chat.sessionId} message={rewinding} offline={offline}

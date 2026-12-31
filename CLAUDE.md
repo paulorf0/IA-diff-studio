@@ -30,6 +30,7 @@ ou alterar plugin, serviço, painel ou a API.
 | Navegação pelas pastas do computador | `packages/server/src/folders.ts` |
 | Mensagens navegador ↔ servidor, `AppState`, `ChatState` | `packages/server/src/protocol.ts` |
 | Uma sessão do Claude: chat, aprovações, modelos e login (Agent SDK) | `packages/server/src/claude.ts` |
+| Contexto, uso, skills e MCP: consulta e liga/desliga | `packages/server/src/claude-info.ts`; a tela em `packages/web/src/ClaudeInfoDialog.tsx` |
 | Todas as sessões: lista, troca, busca e arrumação | `packages/server/src/sessions.ts`; o acesso ao disco em `session-files.ts` |
 | Conversa gravada em disco → itens do chat, trecho da busca | `packages/server/src/transcript.ts` |
 | Leitura do diff e dos arquivos do projeto, e recusa de mudanças | `packages/server/src/git.ts` |
@@ -66,6 +67,10 @@ ou alterar plugin, serviço, painel ou a API.
 - **Arquivo sem diff:** a aba "Arquivos" pede `files.list` e `files.read`, também a cada `revision`. Os ignorados pelo git ficam
   de fora, e `Repo.read` recusa caminhos que não estejam na lista.
 - **Chat:** `claude.send` entra na fila do `ClaudeService` da sessão aberta; cada mudança reenvia o `ChatState` inteiro.
+- **Comandos (`/context`, `/usage`, `/compact`…):** vão como mensagem e o Claude Code responde. São tratados aqui só `/clear`, em
+  `Sessions.send`, que abre outra sessão, e `/model` e `/effort`, em `ClaudeService.send`, que mudam as opções da conversa.
+- **Contexto, uso, skills e MCP:** `claude-info.ts` abre um Claude Code sem mensagem, que não consome uso, e lê os dados dele. Skills são
+  ligadas em `~/.claude/settings.json` (todos os projetos); MCP, pelo próprio Claude Code, só para a pasta da sessão.
 - **Sessões:** a lista junta o que o Claude Code grava no computador, relido a cada 10 s, com as sessões usadas aqui, que têm
   um `ClaudeService` cada e continuam trabalhando quando outra é aberta. Sessão aberta em outro programa aparece como parada.
 - **Abrir sessão:** `sessions.open` carrega a conversa do disco e, se a pasta dela estiver fora da aberta, troca de repositório.
@@ -96,5 +101,5 @@ ou alterar plugin, serviço, painel ou a API.
 - `web` importa só tipos do servidor; por isso `WS_PROTOCOL` é repetido em `connection.ts`.
 - `ANTHROPIC_API_KEY` só vai para o SDK no modo `api`; no modo assinatura é removida do ambiente, para não gerar cobrança.
 - Conteúdo de arquivo sai com `\n`, mesmo que o original use CRLF, e tem limite de 2 MB.
-- Os testes não chamam o Claude real nem leem as conversas do computador: use `query`, `listModels` e `files` simulados.
+- Os testes não chamam o Claude real nem leem as conversas do computador: use `query`, `listModels`, `files` e `info` simulados.
 - Textos da interface, erros, comentários e nomes de testes em português.

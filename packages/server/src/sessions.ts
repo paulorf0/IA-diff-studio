@@ -126,6 +126,18 @@ export class Sessions {
     return live ?? this.#start(cwd, { id, ...shown });
   }
 
+  /** Envia à sessão aberta. `/clear` começa outra e, se vier com um nome, renomeia a anterior, que fica na lista. */
+  async send(text: string): Promise<void> {
+    const clear = /^\/(?:clear|reset|new)(?:\s+(.+))?$/.exec(text.trim());
+    if (!clear) {
+      this.current.send(text);
+      return;
+    }
+    const { id, isSaved } = this.current;
+    this.create();
+    if (clear[1] && isSaved) await this.rename(id, clear[1].slice(0, 200));
+  }
+
   /** Envia sem trocar a sessão que está aberta. */
   async sendTo(id: string, text: string): Promise<void> {
     const session = id === this.current.id ? this.current : await this.load(id);
