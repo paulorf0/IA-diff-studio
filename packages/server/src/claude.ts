@@ -7,9 +7,9 @@ import {
 } from "@anthropic-ai/claude-agent-sdk";
 import type { ClaudeApi } from "@studio/plugin-api";
 import type {
-  Approval, ApprovalMode, ChatItem, ChatState, ClaudeAuth, Effort, ModelOption, RewindPreview, RewindScope, SessionStatus,
+  Approval, ApprovalMode, ChatItem, ChatState, ClaudeAuth, Effort, ModelOption, RewindPreview, RewindScope, SessionStatus, ToolDetail,
 } from "./protocol.ts";
-import { commandOutput, describeInput } from "./transcript.ts";
+import { commandOutput, toolDetail, toolItem, toolResults, type ToolUse } from "./transcript.ts";
 
 const MAX_PREVIEW_BYTES = 2 * 1024 * 1024;
 
@@ -120,7 +120,10 @@ export class ClaudeService implements ClaudeApi {
   readonly #queue: string[] = [];
   readonly #approvals = new Map<string, { approval: Approval; answer: (result: PermissionResult) => void }>();
   #items: ChatItem[] = [];
-  #partial: Extract<ChatItem, { type: "assistant" }> | null = null;
+  /** O texto ou pensamento que está chegando. */
+  #partial: Extract<ChatItem, { type: "assistant" | "thinking" }> | null = null;
+  /** O que foi pedido e respondido em cada ação feita aqui; vai para a tela só quando ela é expandida. */
+  readonly #tools = new Map<string, { use: ToolUse; output: string | null }>();
   #abort: AbortController | null = null;
   #turn: Turn | null = null;
   #id: string = randomUUID();
@@ -334,6 +337,12 @@ export class ClaudeService implements ClaudeApi {
     this.#omitted = omitted;
   }
 
+  /** `null` se a ação não foi feita por aqui. */
+  toolDetail(id: string): ToolDetail | null {
+    const tool = this.#tools.get(id);
+    return tool ? toolDetail(tool.use, tool.output) : null;
+  }
+
   async previewRewind(messageId: string): Promise<RewindPreview> {
     const { canRewind, filesChanged = [], insertions = 0, deletions = 0 } = await this.#rewindFiles(this.#rewindOptions(), messageId, true);
     if (!canRewind) return { type: "unavailable", reason: "O Claude Code não guardou como os arquivos estavam nessa mensagem." };
@@ -422,6 +431,7 @@ export class ClaudeService implements ClaudeApi {
       }
       this.#turn = null;
       this.#partial = null;
+      for (const item of this.#items) if (item.type === "tool" && item.status === "running") item.status = "stopped";
       stopped = abort.signal.aborted;
     }
     this.#abort = null;
@@ -480,6 +490,8 @@ export class ClaudeService implements ClaudeApi {
       askWhenAutoModeCannotCheck: true,
       disallowedTools: HIDDEN_TOOLS,
       includePartialMessages: true,
+      // Sem isto, os pensamentos chegam vazios.
+      settings: { showThinkingSummaries: true },
       canUseTool: this.#requestApproval,
       enableFileCheckpointing: true,
       // Devolve cada mensagem enviada com o id dela, usado para voltar ou criar um fork.
@@ -509,7 +521,34 @@ export class ClaudeService implements ClaudeApi {
     });
   };
 
+  #receivePartial(type: "assistant" | "thinking", text: string): void {
+    if (this.#partial?.type === type) {
+      this.#partial.text += text;
+    } else if (text.trim() !== "") {
+      const partial = { type, text };
+      this.#partial = partial;
+      this.#items.push(partial);
+    }
+  }
+
+  /** Troca o que chegou aos poucos pelo texto final. */
+  #receiveText(type: "assistant" | "thinking", text: string): void {
+    if (this.#partial?.type === type) this.#partial.text = text;
+    else if (text.trim() !== "") this.#items.push({ type, text });
+    this.#partial = null;
+  }
+
+  #receiveResults(content: unknown): void {
+    for (const { id, failed, output } of toolResults(content)) {
+      const tool = this.#tools.get(id);
+      if (tool) tool.output = output;
+      const item = this.#items.findLast((other) => other.type === "tool" && other.id === id);
+      if (item?.type === "tool") item.status = failed ? "error" : "done";
+    }
+  }
+
   #receive(message: SDKMessage): void {
+    if (message.type === "user" && message.parent_tool_use_id === null) this.#receiveResults(message.message.content);
     if (message.type === "assistant" && message.error === "authentication_failed") {
       this.#loggedOut = true;
     } else if (message.type === "system" && message.subtype === "init") {
@@ -529,20 +568,19 @@ export class ClaudeService implements ClaudeApi {
       if (output) this.#items.push({ type: "assistant", text: output });
     } else if (message.type === "stream_event" && message.parent_tool_use_id === null) {
       const { event } = message;
-      if (event.type === "content_block_start" && event.content_block.type === "text") {
-        this.#partial = { type: "assistant", text: "" };
-        this.#items.push(this.#partial);
-      } else if (event.type === "content_block_delta" && event.delta.type === "text_delta" && this.#partial) {
-        this.#partial.text += event.delta.text;
-      }
+      if (event.type === "content_block_start" && (event.content_block.type === "text" || event.content_block.type === "thinking")) this.#partial = null;
+      else if (event.type === "content_block_delta" && event.delta.type === "text_delta") this.#receivePartial("assistant", event.delta.text);
+      else if (event.type === "content_block_delta" && event.delta.type === "thinking_delta") this.#receivePartial("thinking", event.delta.thinking);
     } else if (message.type === "assistant" && message.parent_tool_use_id === null && !message.error) {
       for (const block of message.message.content) {
         if (block.type === "text") {
-          if (this.#partial) this.#partial.text = block.text;
-          else this.#items.push({ type: "assistant", text: block.text });
-          this.#partial = null;
+          this.#receiveText("assistant", block.text);
+        } else if (block.type === "thinking") {
+          this.#receiveText("thinking", block.thinking.trim());
         } else if (block.type === "tool_use") {
-          this.#items.push({ type: "tool", name: block.name, detail: describeInput(block.input as Input) });
+          const use = { id: block.id, name: block.name, input: block.input as Input };
+          this.#tools.set(use.id, { use, output: null });
+          this.#items.push(toolItem(use));
         }
       }
     } else if (message.type === "result") {

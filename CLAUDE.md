@@ -49,6 +49,7 @@ ou alterar plugin, serviço, painel ou a API.
 | Voltar a conversa ou o código para antes de uma mensagem: diálogo | `packages/web/src/RewindDialog.tsx`; no servidor, `rewind` em `claude.ts` e `sessions.ts` |
 | Comitar: diálogo com o pedido ao Claude ou título e mensagem | `packages/web/src/CommitDialog.tsx`; no servidor, `commit` em `git.ts` e `repo-group.ts` |
 | Separação da lista de arquivos por projeto ou pasta | `packages/web/src/groups.ts` |
+| Ação do Claude na conversa, expansível | `packages/web/src/ToolCard.tsx`; no servidor, `toolDetail` e `findTool` em `transcript.ts` |
 | Pedido de aprovação do Claude | `packages/web/src/ApprovalCard.tsx` |
 | Aba Sessões: filtros, lista e seleção | `packages/web/src/views/SessionsView.tsx`; o painel da direita em `SessionDetail.tsx` |
 | Lista para escolher uma sessão: trocar ou receber comentários | `packages/web/src/SessionSwitcher.tsx` |
@@ -67,6 +68,7 @@ ou alterar plugin, serviço, painel ou a API.
 - **Arquivo sem diff:** a aba "Arquivos" pede `files.list` e `files.read`, também a cada `revision`. Os ignorados pelo git ficam
   de fora, e `Repo.read` recusa caminhos que não estejam na lista.
 - **Chat:** `claude.send` entra na fila do `ClaudeService` da sessão aberta; cada mudança reenvia o `ChatState` inteiro.
+- **Ações do Claude:** o `ChatState` leva só o resumo e a situação de cada uma; o pedido e o resultado vêm por `sessions.tool`, ao expandir.
 - **Comandos (`/context`, `/usage`, `/compact`…):** vão como mensagem e o Claude Code responde. São tratados aqui só `/clear`, em
   `Sessions.send`, que abre outra sessão, e `/model` e `/effort`, em `ClaudeService.send`, que mudam as opções da conversa.
 - **Contexto, uso, skills e MCP:** `claude-info.ts` abre um Claude Code sem mensagem, que não consome uso, e lê os dados dele. Skills são

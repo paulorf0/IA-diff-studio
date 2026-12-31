@@ -71,7 +71,12 @@ export function SessionDetail({ session, connection, offline, opening, report, o
       <div className="session-last">
         <h3>Onde parou</h3>
         {error && <p className="message error" role="alert">{error}</p>}
-        {preview?.items.map((item, index) => <ChatMessage key={index} item={item} />)}
+        {preview?.items.map((item, index) => (
+          <ChatMessage
+            key={item.type === "tool" ? item.id : index} item={item}
+            loadTool={(tool) => connection.request("sessions.tool", { session: id, tool })}
+          />
+        ))}
         {preview?.items.length === 0 && <p className="empty">Nenhuma mensagem nesta sessão.</p>}
         {preview && approval && (
           <ApprovalCard

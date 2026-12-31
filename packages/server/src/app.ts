@@ -266,6 +266,7 @@ export async function startApp(options: AppOptions): Promise<App> {
     },
     "sessions.open": ({ session }) => openSession(session),
     "sessions.preview": ({ session }) => sessions.preview(session),
+    "sessions.tool": ({ session, tool }) => sessions.tool(session, tool),
     "sessions.folder": ({ session }) => describeFolder(sessions.folderOf(session)),
     "sessions.search": ({ query, archived }) => sessions.search(query, archived),
     "sessions.rename": async ({ session, title }) => (await sessions.rename(session, title), null),

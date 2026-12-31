@@ -67,6 +67,8 @@ export const requestSchema = z.discriminatedUnion("method", [
   /** Abre também a pasta da sessão, se for outra. */
   z.object({ id: z.number(), method: z.literal("sessions.open"), params: z.object({ session: sessionId }) }),
   z.object({ id: z.number(), method: z.literal("sessions.preview"), params: z.object({ session: sessionId }) }),
+  /** O pedido e o resultado completos de uma ação, que não vêm no `ChatState`. */
+  z.object({ id: z.number(), method: z.literal("sessions.tool"), params: z.object({ session: sessionId, tool: z.string().min(1) }) }),
   z.object({ id: z.number(), method: z.literal("sessions.folder"), params: z.object({ session: sessionId }) }),
   z.object({ id: z.number(), method: z.literal("sessions.search"), params: z.object({ query: z.string(), archived: z.boolean() }) }),
   z.object({ id: z.number(), method: z.literal("sessions.rename"), params: z.object({ session: sessionId, title: z.string().trim().min(1).max(200) }) }),
@@ -113,6 +115,7 @@ export type Results = {
   "sessions.create": null;
   "sessions.open": null;
   "sessions.preview": SessionPreview;
+  "sessions.tool": ToolDetail;
   "sessions.folder": FolderStatus;
   "sessions.search": SearchHit[];
   "sessions.rename": null;
@@ -148,10 +151,22 @@ export type ChatItem =
   /** Sem `id` enquanto o Claude Code não a gravou. */
   | { type: "user"; text: string; id?: string }
   | { type: "assistant"; text: string }
-  | { type: "tool"; name: string; detail: string }
+  /** Resumo do que o Claude pensou antes de agir ou responder. */
+  | { type: "thinking"; text: string }
+  /** `description` é a explicação que o Claude dá para a ação, se houver. */
+  | { type: "tool"; id: string; name: string; description: string | null; detail: string; status: ToolStatus }
   | { type: "error"; text: string }
   /** O Claude Code não está logado. */
   | { type: "login" };
+
+/** `stopped` não chegou a ter resultado. */
+export type ToolStatus = "running" | "done" | "error" | "stopped";
+
+export type ToolDetail = {
+  request: { type: "edit"; path: string; before: string; after: string } | { type: "text"; text: string };
+  /** `null` enquanto não há resultado. */
+  output: string | null;
+};
 
 export type Approval = {
   id: string;

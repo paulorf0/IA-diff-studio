@@ -3,10 +3,10 @@ import type { SDKSessionInfo } from "@anthropic-ai/claude-agent-sdk";
 import { ClaudeService, listSdkModels, type ListModels, type Query, type RewindFiles } from "./claude.ts";
 import { mapLimited } from "./concurrency.ts";
 import type {
-  ChatItem, ClaudeAuth, ModelOption, Restored, RewindPreview, RewindScope, SearchHit, SessionInfo, SessionPreview,
+  ChatItem, ClaudeAuth, ModelOption, Restored, RewindPreview, RewindScope, SearchHit, SessionInfo, SessionPreview, ToolDetail,
 } from "./protocol.ts";
 import { claudeSessionFiles, type SessionFiles } from "./session-files.ts";
-import { findExcerpt, toItems } from "./transcript.ts";
+import { findExcerpt, findTool, toItems } from "./transcript.ts";
 
 /** O chat inteiro é reenviado a cada mudança, então conversas longas mostram só o fim. */
 const MAX_LOADED_ITEMS = 200;
@@ -149,6 +149,12 @@ export class Sessions {
     const live = this.#findLive(id);
     if (live && (live.resumeAt !== null || live.status !== "idle")) return { items: lastTurn(live.state.items), approvals: live.state.approvals };
     return { items: lastTurn(toItems(await this.#files.messages(id))), approvals: [] };
+  }
+
+  async tool(id: string, toolId: string): Promise<ToolDetail> {
+    const detail = this.#findLive(id)?.toolDetail(toolId) ?? findTool(await this.#files.messages(this.#find(id).id), toolId);
+    if (!detail) throw new Error("os detalhes desta ação não estão mais na conversa gravada");
+    return detail;
   }
 
   async search(query: string, archived: boolean): Promise<SearchHit[]> {
