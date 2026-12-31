@@ -28,6 +28,9 @@ export function buildTree(paths: string[]): Folder {
   return root;
 }
 
+/** Caminhos de todas as pastas dentro de `folder`. */
+export const foldersIn = (folder: Folder): string[] => folder.folders.flatMap((inner) => [inner.path, ...foldersIn(inner)]);
+
 /** Arquivos com o texto no caminho; os que o têm no nome vêm primeiro. */
 export function searchFiles(paths: string[], query: string): string[] {
   const text = query.toLowerCase();

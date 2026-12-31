@@ -16,7 +16,7 @@ Para abrir outra pasta sem reiniciar, clique no nome da atual no canto superior 
 projetos mostra o diff de cada um separado; em uma pasta sem git, o programa pergunta antes de criar um.
 
 Na aba **Arquivos**, ao lado de **Mudanças**, dá para abrir e comentar qualquer arquivo do projeto, mesmo sem mudanças.
-Os ignorados pelo git não aparecem.
+Os ignorados pelo git não aparecem. Nas duas abas, os botões no topo expandem ou recolhem todas as pastas.
 
 Para abrir o VS Code em uma linha, passe o mouse sobre ela e clique no ícone à esquerda do número, ou use o botão direito e
 **Abrir no VS Code**. No Linux, o comando `code` precisa funcionar no terminal.

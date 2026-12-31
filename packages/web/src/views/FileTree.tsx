@@ -3,9 +3,10 @@ import type { DiffFile } from "@studio/plugin-api";
 import type { AppState } from "@studio/server/protocol";
 import type { Connection } from "../connection.ts";
 import { Icon } from "../Icon.tsx";
-import { buildTree, nameOf, parentsOf, searchFiles, type Folder } from "../tree.ts";
+import { buildTree, foldersIn, nameOf, parentsOf, searchFiles, type Folder } from "../tree.ts";
 import { useLoaded } from "../useLoaded.ts";
 import { PlainFolder, StatusBadge } from "./FileList.tsx";
+import { FolderButtons } from "./FolderButtons.tsx";
 
 const MAX_RESULTS = 200;
 const NO_FILES: string[] = [];
@@ -26,19 +27,20 @@ type Props = {
 /** Todos os arquivos do projeto, com ou sem mudanças. */
 export function FileTree({ active, repo, revision, connection, offline, changes, selected, onSelect, onCreateGit }: Props) {
   const [query, setQuery] = useState("");
-  const [open, setOpen] = useState<string[]>([]);
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const loaded = useLoaded("files", revision, () => connection.request("files.list", {}));
   const paths = loaded && "value" in loaded ? loaded.value : NO_FILES;
   const tree = useMemo(() => buildTree(paths), [paths]);
+  const folders = useMemo(() => foldersIn(tree), [tree]);
   const statuses = useMemo(() => new Map(changes.map(({ path, status }) => [path, status])), [changes]);
   const search = query.trim();
   const found = useMemo(() => (search === "" ? [] : searchFiles(paths, search)), [paths, search]);
 
   useEffect(() => {
-    if (active && selected !== undefined) setOpen((all) => [...new Set([...all, ...parentsOf(selected)])]);
+    if (active && selected !== undefined) setOpen((all) => new Set([...all, ...parentsOf(selected)]));
   }, [active, selected]);
 
-  const toggle = (path: string) => setOpen(open.includes(path) ? open.filter((item) => item !== path) : [...open, path]);
+  const toggle = (path: string) => setOpen(open.has(path) ? new Set([...open].filter((item) => item !== path)) : new Set([...open, path]));
 
   const renderFile = (path: string, depth: number, folder?: string) => {
     const status = statuses.get(path);
@@ -55,7 +57,7 @@ export function FileTree({ active, repo, revision, connection, offline, changes,
   const renderFolder = ({ folders, files }: Folder, depth: number) => (
     <ul>
       {folders.map((folder) => {
-        const isOpen = open.includes(folder.path);
+        const isOpen = open.has(folder.path);
         return (
           <li key={folder.path}>
             <button className="tree-row" style={{ paddingLeft: 8 + depth * 16 }} aria-expanded={isOpen} title={folder.path} onClick={() => toggle(folder.path)}>
@@ -96,10 +98,17 @@ export function FileTree({ active, repo, revision, connection, offline, changes,
 
   return (
     <>
-      <input
-        type="search" className="tree-filter" aria-label="Filtrar arquivos" placeholder="Filtrar arquivos"
-        value={query} onChange={(event) => setQuery(event.target.value)}
-      />
+      <div className="side-tools">
+        <input
+          type="search" className="tree-filter" aria-label="Filtrar arquivos" placeholder="Filtrar arquivos"
+          value={query} onChange={(event) => setQuery(event.target.value)}
+        />
+        {/* O resultado do filtro é uma lista sem pastas. */}
+        <FolderButtons
+          canExpand={search === "" && folders.some((path) => !open.has(path))} canCollapse={search === "" && folders.some((path) => open.has(path))}
+          onExpand={() => setOpen(new Set(folders))} onCollapse={() => setOpen(new Set())}
+        />
+      </div>
       <div className="files tree">{renderContent()}</div>
     </>
   );

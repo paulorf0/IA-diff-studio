@@ -6,6 +6,7 @@ import type { CommitRequest } from "../CommitDialog.tsx";
 import { CreateGit } from "../CreateGit.tsx";
 import { groupFiles, type Group } from "../groups.ts";
 import { Icon } from "../Icon.tsx";
+import { FolderButtons } from "./FolderButtons.tsx";
 
 type Command = AppState["commands"][number];
 
@@ -177,17 +178,25 @@ type Props = {
 export function FileList({ diff, repo, selected, comments, filters, offline, onFilter, onSelect, onDiscard, onCreateGit, onCommit }: Props) {
   const { files, target } = diff;
   const [closed, setClosed] = useState<string[]>([]);
+  const groups = groupFiles(repo, files);
+  const keys = groups.filter(({ plain }) => !plain).map(({ key }) => key);
   const toggle = (key: string) => setClosed(closed.includes(key) ? closed.filter((item) => item !== key) : [...closed, key]);
   const commit = (project: string | null) => onCommit({ project, target: target === "staged" ? "staged" : "working" });
   return (
     <>
-      {filters.length > 0 && (
-        <div className="segmented" role="group" aria-label="Filtrar mudanças">
-          {filters.map(({ command, target: option }) => (
-            <button key={command.id} aria-pressed={option === target} disabled={offline} onClick={() => onFilter(command.id)}>{command.title}</button>
-          ))}
-        </div>
-      )}
+      <div className="side-tools">
+        {filters.length > 0 && (
+          <div className="segmented" role="group" aria-label="Filtrar mudanças">
+            {filters.map(({ command, target: option }) => (
+              <button key={command.id} aria-pressed={option === target} disabled={offline} onClick={() => onFilter(command.id)}>{command.title}</button>
+            ))}
+          </div>
+        )}
+        <FolderButtons
+          canExpand={keys.some((key) => closed.includes(key))} canCollapse={keys.some((key) => !closed.includes(key))}
+          onExpand={() => setClosed([])} onCollapse={() => setClosed(keys)}
+        />
+      </div>
       {files.length === 0 ? <p className="total">Nenhum arquivo alterado.</p> : (
         <p className="total">
           {files.length === 1 ? "1 arquivo" : `${files.length} arquivos`}
@@ -196,7 +205,7 @@ export function FileList({ diff, repo, selected, comments, filters, offline, onF
         </p>
       )}
       <div className="files">
-        {groupFiles(repo, files).map((group) => {
+        {groups.map((group) => {
           const { key, name, prefix, plain, error } = group;
           if (plain) return <PlainFolder key={key} name={name} offline={offline} onCreateGit={() => onCreateGit(key)} />;
           const open = !closed.includes(key);
