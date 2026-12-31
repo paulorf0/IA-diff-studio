@@ -9,7 +9,7 @@ import {
   type Order, type SessionGroup,
 } from "../sessions.ts";
 import { SessionDetail } from "./SessionDetail.tsx";
-import { SessionMenu, type MenuItem } from "./SessionMenu.tsx";
+import { Menu, type MenuItem } from "./Menu.tsx";
 
 const SEARCH_DELAY_MS = 200;
 
@@ -321,8 +321,8 @@ export function SessionsView({ sessions, connection, offline, opening, report, o
       )}
 
       {menu && target && (
-        <SessionMenu
-          x={menu.x} y={menu.y} items={menuItems(target)}
+        <Menu
+          label="Ações da sessão" x={menu.x} y={menu.y} items={menuItems(target)}
           onClose={() => setMenu(null)}
         />
       )}

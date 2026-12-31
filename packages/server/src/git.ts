@@ -52,19 +52,19 @@ export interface Repo extends GitApi {
   files(): Promise<string[]>;
   /** Conteúdo atual de um arquivo de `files`. */
   read(path: string): Promise<FileContent>;
-  discard(options: { target: DiffTarget; path: string }): Promise<void>;
+  discard(options: { target: DiffTarget; paths: string[] }): Promise<void>;
   commit(options: CommitOptions): Promise<void>;
   fingerprint(): Promise<string>;
 }
 
-type GitOptions = { maxBuffer?: number; timeout?: number; env?: NodeJS.ProcessEnv };
+type GitOptions = { maxBuffer?: number; timeout?: number; env?: NodeJS.ProcessEnv; input?: string };
 
 export const runGit = (cwd: string, args: string[], options?: GitOptions): Promise<Buffer> =>
   runGitWithMessages(cwd, args, options).then(({ stdout }) => stdout);
 
 /** Em `stderr` vêm os avisos do git e, em um push, a resposta do remoto. */
 export function runGitWithMessages(
-  cwd: string, args: string[], { maxBuffer = MAX_OUTPUT_BYTES, timeout = 0, env = {} }: GitOptions = {},
+  cwd: string, args: string[], { maxBuffer = MAX_OUTPUT_BYTES, timeout = 0, env = {}, input }: GitOptions = {},
 ): Promise<{ stdout: Buffer; stderr: string }> {
   return new Promise((resolve, reject) => {
     const child = execFile("git", args, {
@@ -81,7 +81,9 @@ export function runGitWithMessages(
       else if (error.killed && !error.code) reject(new Error("o git demorou demais para responder"));
       else reject(Object.assign(new Error(stderr.toString().trim() || error.message), { code: error.code }));
     });
-    child.stdin?.end();
+    // O git pode sair antes de ler tudo; o erro dele já chega pelo código de saída.
+    child.stdin?.on("error", () => {});
+    child.stdin?.end(input);
   });
 }
 
@@ -295,28 +297,37 @@ export class GitRepo implements Repo {
   }
 
   /**
-   * Desfaz a mudança mostrada no diff do mesmo `target`. Em "staged", só tira do stage;
-   * nos outros, altera o arquivo em disco e não há como recuperar.
+   * Desfaz as mudanças mostradas no diff do mesmo `target`. Em "staged", só tira do stage;
+   * nos outros, altera os arquivos em disco e não há como recuperar. Se um dos arquivos não puder ser recusado, nada muda.
    */
-  async discard({ target, path: filePath }: { target: DiffTarget; path: string }): Promise<void> {
-    const file = await this.#changedFile(target, filePath);
-    const isNewPath = file.status === "added" || file.status === "renamed";
-    const previousPath = file.status === "added" ? null : file.oldPath ?? file.path;
+  async discard({ target, paths }: { target: DiffTarget; paths: string[] }): Promise<void> {
+    const changes = new Map((await this.diff({ target })).files.map((file) => [file.path, file]));
+    const files = [...new Set(paths)].map((filePath) => {
+      const file = changes.get(filePath);
+      if (!file) throw new Error(`"${filePath}" não está no diff`);
+      const isNewPath = file.status === "added" || file.status === "renamed";
+      return { ...file, isNewPath, previousPath: file.status === "added" ? null : file.oldPath ?? file.path };
+    });
 
-    if (target !== "staged" && (await this.#stat(file.path))?.isDirectory()) {
-      throw new Error(`"${file.path}" é uma pasta ou outro repositório git; recuse pelo terminal`);
+    if (target !== "staged") {
+      const isFolder = await mapLimited(files, 32, async (file) => (await this.#stat(file.path))?.isDirectory() ?? false);
+      const folder = files.find((_, index) => isFolder[index]);
+      if (folder) throw new Error(`"${folder.path}" é uma pasta ou outro repositório git; recuse pelo terminal`);
     }
 
-    const indexPaths = target !== "unstaged" ? [...new Set([file.path, previousPath ?? file.path])]
-      : isNewPath ? [file.path] : [];
-    if (indexPaths.length > 0) await this.#git(["--literal-pathspecs", "reset", "-q", "--", ...indexPaths]);
+    const indexPaths = target !== "unstaged" ? files.flatMap((file) => [file.path, file.previousPath ?? file.path])
+      : files.filter(({ isNewPath }) => isNewPath).map((file) => file.path);
+    await this.#gitOnPaths(["reset", "-q"], indexPaths);
     if (target === "staged") return;
 
-    if (isNewPath) await rm(path.join(this.root, file.path), { force: true });
-    if (previousPath === null) return;
-    // Um arquivo não rastreado pode ocupar o caminho antigo sem aparecer no diff; não o sobrescreve.
-    if (file.status !== "modified" && await this.#stat(previousPath)) return;
-    await this.#git(["--literal-pathspecs", "restore", "--worktree", "--", previousPath]);
+    // Apaga todos antes de restaurar: o caminho antigo de um arquivo pode ser o novo de outro.
+    await mapLimited(files.filter(({ isNewPath }) => isNewPath), 32, (file) => rm(path.join(this.root, file.path), { force: true }));
+    const restored = await mapLimited(files, 32, async ({ status, previousPath }) => {
+      if (previousPath === null) return [];
+      // Um arquivo não rastreado pode ocupar o caminho antigo sem aparecer no diff; não o sobrescreve.
+      return status !== "modified" && await this.#stat(previousPath) ? [] : [previousPath];
+    });
+    await this.#gitOnPaths(["restore", "--worktree"], restored.flat());
   }
 
   async commit({ project, target, title, message }: CommitOptions): Promise<void> {
@@ -353,6 +364,12 @@ export class GitRepo implements Repo {
 
   #git(args: string[]): Promise<Buffer> {
     return runGit(this.root, args);
+  }
+
+  /** Os caminhos vão pela entrada padrão porque o Windows limita o tamanho do comando. */
+  async #gitOnPaths(args: string[], paths: string[]): Promise<void> {
+    if (paths.length === 0) return;
+    await runGit(this.root, ["--literal-pathspecs", ...args, "--pathspec-from-file=-", "--pathspec-file-nul"], { input: [...new Set(paths)].join("\0") });
   }
 
   async #changedFile(target: DiffTarget, filePath: string): Promise<DiffFile> {

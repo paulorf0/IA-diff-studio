@@ -32,9 +32,13 @@ async function openGroup(root: string): Promise<Repo | null> {
     return repo;
   };
   const gitProjects = async () => (await findProjects(root)).filter(({ hasGit }) => hasGit).map((project) => project.path);
-  const locate = async (filePath: string) => {
-    const project = (await gitProjects()).find((item) => filePath.startsWith(`${item}/`));
+  const projectOf = (projects: string[], filePath: string) => {
+    const project = projects.find((item) => filePath.startsWith(`${item}/`));
     if (!project) throw new Error(`"${filePath}" não está em um projeto com git`);
+    return project;
+  };
+  const locate = async (filePath: string) => {
+    const project = projectOf(await gitProjects(), filePath);
     return { repo: await openProject(project), path: filePath.slice(project.length + 1) };
   };
 
@@ -84,9 +88,12 @@ async function openGroup(root: string): Promise<Repo | null> {
       const { repo, path: inner } = await locate(filePath);
       return repo.read(inner);
     },
-    async discard({ target, path: filePath }) {
-      const { repo, path: inner } = await locate(filePath);
-      await repo.discard({ target, path: inner });
+    async discard({ target, paths }) {
+      const projects = await gitProjects();
+      const byProject = Map.groupBy(paths, (filePath) => projectOf(projects, filePath));
+      for (const [project, files] of byProject) {
+        await (await openProject(project)).discard({ target, paths: files.map((filePath) => filePath.slice(project.length + 1)) });
+      }
     },
     async commit({ project, ...options }) {
       if (project === null || !(await gitProjects()).includes(project)) throw new Error("escolha um projeto com git para comitar");

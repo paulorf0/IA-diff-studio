@@ -237,9 +237,9 @@ export async function startApp(options: AppOptions): Promise<App> {
     },
     "git.discard": async ({ root, ...params }) => {
       const { repo, notifyChanged } = current;
-      if (root !== repo.root) throw new Error("o repositório aberto mudou; confira o arquivo de novo");
-      await repo.discard(params);
-      notifyChanged();
+      if (root !== repo.root) throw new Error("o repositório aberto mudou; confira os arquivos de novo");
+      // Mesmo com erro, parte dos projetos pode ter mudado.
+      await repo.discard(params).finally(notifyChanged);
       return null;
     },
     "git.diff": (params) => current.repo.diff(params),

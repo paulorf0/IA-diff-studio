@@ -3,9 +3,9 @@ import { Icon, type IconName } from "../Icon.tsx";
 
 export type MenuItem = { icon: IconName; label: string; onSelect: () => void } | "separator";
 
-type Props = { x: number; y: number; items: MenuItem[]; onClose: () => void };
+type Props = { label: string; x: number; y: number; items: MenuItem[]; onClose: () => void };
 
-export function SessionMenu({ x, y, items, onClose }: Props) {
+export function Menu({ label, x, y, items, onClose }: Props) {
   const menu = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const element = menu.current!;
@@ -17,7 +17,7 @@ export function SessionMenu({ x, y, items, onClose }: Props) {
 
   return (
     <div
-      ref={menu} popover="auto" role="menu" aria-label="Ações da sessão" className="menu"
+      ref={menu} popover="auto" role="menu" aria-label={label} className="menu"
       onToggle={(event) => event.newState === "closed" && onClose()}
     >
       {items.map((item, index) => item === "separator" ? <hr key={index} /> : (

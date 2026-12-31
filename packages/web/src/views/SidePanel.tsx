@@ -59,7 +59,7 @@ export function SidePanel({ open, onToggle, diff, repo, revision, connection, of
           <FileList
             diff={diff} repo={repo} selected={files.find(({ path }) => path === selected)} comments={comments}
             filters={filters} offline={offline} onFilter={onFilter} onSelect={(path) => onOpen(path, "diff")}
-            onDiscard={(path) => connection.request("git.discard", { root, target, path })} onCreateGit={createGit} onCommit={onCommit}
+            onDiscard={(paths) => connection.request("git.discard", { root, target, paths })} onCreateGit={createGit} onCommit={onCommit}
           />
         </div>
         {filesVisited && (

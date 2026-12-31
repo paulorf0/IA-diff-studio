@@ -47,7 +47,7 @@ ou alterar serviço, painel ou a API.
 | Tela do diff: só junta as partes abaixo | `packages/web/src/views/DiffView.tsx` |
 | Abas abertas e modo de cada uma | `packages/web/src/views/Tabs.tsx`; a barra do arquivo em `FileBar.tsx` |
 | Conteúdo da aba: carregamento, editor ou aviso | `packages/web/src/views/{FileContent,DiffEditor}.tsx` |
-| Painel lateral e lista de mudanças | `packages/web/src/views/{SidePanel,FileList}.tsx` |
+| Painel lateral e lista de mudanças | `packages/web/src/views/{SidePanel,FileList}.tsx`; a seleção de vários em `usePicks.ts` e a recusa em `DiscardDialog.tsx` |
 | Todos os arquivos: árvore, filtro e editor | `packages/web/src/views/{FileTree,CodeEditor}.tsx`, `packages/web/src/tree.ts` |
 | Opções e funções comuns aos dois editores | `packages/web/src/editor.ts` |
 | Troca de repositório: painel e lista de recentes | `packages/web/src/{RepoPicker.tsx,recents.ts}` |

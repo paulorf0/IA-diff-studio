@@ -53,7 +53,7 @@ export const requestSchema = z.discriminatedUnion("method", [
   z.object({ id: z.number(), method: z.literal("files.list"), params: z.object({}) }),
   z.object({ id: z.number(), method: z.literal("files.read"), params: z.object({ path: z.string() }) }),
   z.object({ id: z.number(), method: z.literal("files.open"), params: z.object({ root: z.string(), path: z.string(), line: z.int().positive() }) }),
-  z.object({ id: z.number(), method: z.literal("git.discard"), params: z.object({ root: z.string(), target, path: z.string() }) }),
+  z.object({ id: z.number(), method: z.literal("git.discard"), params: z.object({ root: z.string(), target, paths: z.array(z.string()).min(1) }) }),
   z.object({ id: z.number(), method: z.literal("git.diff"), params: z.object({ target }) }),
   z.object({
     id: z.number(),
