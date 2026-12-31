@@ -23,6 +23,8 @@ type Props = {
   revision: number;
   connection: Connection;
   offline: boolean;
+  filesOpen: boolean;
+  onToggleFiles: () => void;
   comments: ReturnType<typeof useComments>;
   commentsOpen: boolean;
   onToggleComments: () => void;
@@ -66,6 +68,7 @@ export default function DiffView(props: Props) {
   return (
     <div className="diff">
       <SidePanel
+        open={props.filesOpen} onToggle={props.onToggleFiles}
         diff={diff} repo={repo} revision={revision} connection={connection} offline={offline} comments={comments}
         filters={filters} selected={current?.path} onFilter={onCommand} onOpen={open}
       />

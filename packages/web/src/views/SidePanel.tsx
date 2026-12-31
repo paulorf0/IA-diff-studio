@@ -3,12 +3,15 @@ import type { Diff } from "@studio/plugin-api";
 import type { AppState } from "@studio/server/protocol";
 import type { Comment } from "../comments.ts";
 import type { Connection } from "../connection.ts";
+import { Icon } from "../Icon.tsx";
 import { Resizer } from "../Resizer.tsx";
 import { FileList } from "./FileList.tsx";
 import { FileTree } from "./FileTree.tsx";
 import type { Mode } from "./Tabs.tsx";
 
 type Props = {
+  open: boolean;
+  onToggle: () => void;
   diff: Diff;
   repo: AppState["repo"];
   revision: number;
@@ -22,7 +25,7 @@ type Props = {
 };
 
 /** As mudanças e, na outra aba, todos os arquivos. */
-export function SidePanel({ diff, repo, revision, connection, offline, comments, filters, selected, onFilter, onOpen }: Props) {
+export function SidePanel({ open, onToggle, diff, repo, revision, connection, offline, comments, filters, selected, onFilter, onOpen }: Props) {
   const [side, setSide] = useState<"changes" | "files">("changes");
   /** A lista de todos os arquivos só é pedida depois de aberta pela primeira vez. */
   const [filesVisited, setFilesVisited] = useState(false);
@@ -35,29 +38,37 @@ export function SidePanel({ diff, repo, revision, connection, offline, comments,
   const createGit = (path: string) => connection.request("project.create", { root, path });
 
   return (
-    <aside className="side" aria-label="Arquivos">
-      <Resizer name="files" label="Largura da lista de arquivos" edge="right" />
-      <div className="side-tabs">
-        <button aria-current={side === "changes"} onClick={() => setSide("changes")}>
-          Mudanças{files.length > 0 && <span className="count">{files.length}</span>}
-        </button>
-        <button aria-current={side === "files"} onClick={showFiles}>Arquivos</button>
-      </div>
-      <div className="side-body" hidden={side !== "changes"}>
-        <FileList
-          diff={diff} repo={repo} selected={files.find(({ path }) => path === selected)} comments={comments}
-          filters={filters} offline={offline} onFilter={onFilter} onSelect={(path) => onOpen(path, "diff")}
-          onDiscard={(path) => connection.request("git.discard", { root, target, path })} onCreateGit={createGit}
-        />
-      </div>
-      {filesVisited && (
-        <div className="side-body" hidden={side !== "files"}>
-          <FileTree
-            active={side === "files"} repo={repo} revision={revision} connection={connection} offline={offline}
-            changes={files} selected={selected} onSelect={(path) => onOpen(path, "code")} onCreateGit={createGit}
-          />
+    <>
+      {!open && (
+        <div className="side-closed">
+          <button className="icon-button" aria-label="Mostrar arquivos" title="Mostrar arquivos" onClick={onToggle}><Icon name="right" /></button>
         </div>
       )}
-    </aside>
+      <aside className="side" aria-label="Arquivos" hidden={!open}>
+        <Resizer name="files" label="Largura da lista de arquivos" edge="right" />
+        <div className="side-tabs">
+          <button aria-current={side === "changes"} onClick={() => setSide("changes")}>
+            Mudanças{files.length > 0 && <span className="count">{files.length}</span>}
+          </button>
+          <button aria-current={side === "files"} onClick={showFiles}>Arquivos</button>
+          <button className="icon-button" aria-label="Recolher arquivos" title="Recolher arquivos" onClick={onToggle}><Icon name="left" /></button>
+        </div>
+        <div className="side-body" hidden={side !== "changes"}>
+          <FileList
+            diff={diff} repo={repo} selected={files.find(({ path }) => path === selected)} comments={comments}
+            filters={filters} offline={offline} onFilter={onFilter} onSelect={(path) => onOpen(path, "diff")}
+            onDiscard={(path) => connection.request("git.discard", { root, target, path })} onCreateGit={createGit}
+          />
+        </div>
+        {filesVisited && (
+          <div className="side-body" hidden={side !== "files"}>
+            <FileTree
+              active={open && side === "files"} repo={repo} revision={revision} connection={connection} offline={offline}
+              changes={files} selected={selected} onSelect={(path) => onOpen(path, "code")} onCreateGit={createGit}
+            />
+          </div>
+        )}
+      </aside>
+    </>
   );
 }

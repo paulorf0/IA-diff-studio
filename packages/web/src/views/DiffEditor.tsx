@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { editorOptions, markLines, updateText, watchLineNumbers, type Inset, type LineMark, type LineSelection } from "../editor.ts";
 import { monaco } from "../monaco.ts";
+import { Resizer } from "../Resizer.tsx";
 
 type Props = {
   path: string;
@@ -32,9 +33,9 @@ function placeInset(diffEditor: monaco.editor.IStandaloneDiffEditor, box: HTMLEl
   const original = diffEditor.getOriginalEditor();
   const modified = diffEditor.getModifiedEditor();
   // Com pouca largura, o Monaco usa uma coluna só e esconde o lado original.
-  const isOriginalHidden = original.getLayoutInfo().contentWidth < 100;
-  const editor = side === "original" && !isOriginalHidden ? original : modified;
-  const other = editor === original ? modified : original;
+  const isOriginalHidden = () => original.getLayoutInfo().contentWidth < 100;
+  let wasHidden = isOriginalHidden();
+  const mainEditor = () => (side === "original" && !wasHidden ? original : modified);
   let undo: (() => void)[] = [];
 
   const open = (target: monaco.editor.ICodeEditor, line: number, onDomNodeTop?: (top: number) => void) => {
@@ -51,13 +52,16 @@ function placeInset(diffEditor: monaco.editor.IStandaloneDiffEditor, box: HTMLEl
   };
   const place = () => {
     close();
+    const editor = mainEditor();
+    const other = editor === original ? modified : original;
     const line = Math.min(endLine, editor.getModel()?.getLineCount() ?? 1);
     const otherLine = lineAtTop(other, editor.getTopForLineNumber(line));
     open(editor, line, (top) => { box.style.transform = `translateY(${top}px)`; });
-    if (!isOriginalHidden) open(other, otherLine);
+    if (!wasHidden) open(other, otherLine);
   };
   // Mover o cursor também expande a linha, se ela estiver em um trecho recolhido.
   const reveal = () => {
+    const editor = mainEditor();
     editor.setPosition({ lineNumber: endLine, column: 1 });
     editor.revealLineInCenterIfOutsideViewport(endLine);
   };
@@ -78,6 +82,11 @@ function placeInset(diffEditor: monaco.editor.IStandaloneDiffEditor, box: HTMLEl
     update(hasDiff ? undefined : reveal);
     hasDiff = true;
   });
+  const layoutChanges = original.onDidLayoutChange(() => {
+    if (wasHidden === isOriginalHidden()) return;
+    wasHidden = !wasHidden;
+    update(reveal);
+  });
   let height = box.offsetHeight;
   const resize = new ResizeObserver(() => {
     if (height === box.offsetHeight) return;
@@ -90,6 +99,7 @@ function placeInset(diffEditor: monaco.editor.IStandaloneDiffEditor, box: HTMLEl
     cancelAnimationFrame(frame);
     resize.disconnect();
     diffUpdates.dispose();
+    layoutChanges.dispose();
     close();
   };
 }
@@ -97,6 +107,7 @@ function placeInset(diffEditor: monaco.editor.IStandaloneDiffEditor, box: HTMLEl
 export default function DiffEditor({ path, original, modified, onSelectLines, marks, inset, unified = false }: Props) {
   const insetBox = useRef<HTMLDivElement>(null);
   const container = useRef<HTMLDivElement>(null);
+  const before = useRef<HTMLDivElement>(null);
   const editor = useRef<monaco.editor.IStandaloneDiffEditor>(null);
   const selectLines = useRef(onSelectLines);
 
@@ -124,6 +135,18 @@ export default function DiffEditor({ path, original, modified, onSelectLines, ma
       model?.modified.dispose();
       editor.current = null;
     };
+  }, [unified]);
+
+  // A divisória do Monaco não guarda a posição; ele só acompanha a largura de `before`.
+  useEffect(() => {
+    const box = before.current;
+    if (!box) return;
+    const observer = new ResizeObserver(() => {
+      if (box.offsetWidth > 0) editor.current?.updateOptions({ splitViewDefaultRatio: box.offsetWidth / box.parentElement!.offsetWidth });
+    });
+    observer.observe(box);
+    observer.observe(box.parentElement!);
+    return () => observer.disconnect();
   }, [unified]);
 
   useEffect(() => {
@@ -160,6 +183,11 @@ export default function DiffEditor({ path, original, modified, onSelectLines, ma
   return (
     <div className="diff-editor">
       <div className="monaco" ref={container} />
+      {!unified && (
+        <div className="split">
+          <div className="before" ref={before}><Resizer name="before" label="Largura do lado Antes" edge="right" relative /></div>
+        </div>
+      )}
       {inset && <div className="inset" ref={insetBox}>{inset.content}</div>}
     </div>
   );

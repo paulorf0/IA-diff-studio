@@ -60,6 +60,7 @@ type WorkspaceProps = {
 
 function Workspace({ app, chat, sessions, offline, connection, draft, onDraft, onRestored }: WorkspaceProps) {
   const [selected, setSelected] = useState<string | null>(null);
+  const [filesOpen, setFilesOpen] = useState(true);
   const [chatOpen, setChatOpen] = useState(true);
   const [commentsOpen, setCommentsOpen] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -151,6 +152,8 @@ function Workspace({ app, chat, sessions, offline, connection, draft, onDraft, o
             revision={panel.revision}
             connection={connection}
             offline={offline}
+            filesOpen={filesOpen}
+            onToggleFiles={() => setFilesOpen(!filesOpen)}
             comments={comments}
             commentsOpen={commentsOpen}
             onToggleComments={() => setCommentsOpen(!commentsOpen)}
@@ -200,6 +203,16 @@ function Workspace({ app, chat, sessions, offline, connection, draft, onDraft, o
           </button>
           {panels.slice(1).map(panelTab)}
         </nav>
+        <button
+          className="toggle"
+          aria-pressed={!inSessions && filesOpen}
+          onClick={() => {
+            setFilesOpen(inSessions || !filesOpen);
+            if (inSessions) setSelected(null);
+          }}
+        >
+          <Icon name="sidebar" />Arquivos
+        </button>
         <button
           className="toggle"
           aria-pressed={!inSessions && commentsOpen && comments.comments.length > 0}
