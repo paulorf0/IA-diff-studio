@@ -57,7 +57,7 @@ export interface Repo extends GitApi {
   fingerprint(): Promise<string>;
 }
 
-export function runGit(cwd: string, args: string[], { maxBuffer = MAX_OUTPUT_BYTES, timeout = 0 } = {}): Promise<Buffer> {
+export function runGit(cwd: string, args: string[], { maxBuffer = MAX_OUTPUT_BYTES, timeout = 0, env = {} as NodeJS.ProcessEnv } = {}): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const child = execFile("git", args, {
       cwd,
@@ -66,7 +66,7 @@ export function runGit(cwd: string, args: string[], { maxBuffer = MAX_OUTPUT_BYT
       timeout,
       windowsHide: true,
       // Sem isto, ler o status disputaria o lock do índice com outros comandos git.
-      env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C" },
+      env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C", ...env },
     }, (error, stdout, stderr) => {
       if (!error) resolve(stdout);
       else if (error.code === "ENOENT") reject(new Error("git não encontrado; instale-o e tente de novo"));

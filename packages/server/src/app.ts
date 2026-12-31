@@ -12,6 +12,7 @@ import { listFolders } from "./folders.ts";
 import { GitRepo, type Repo } from "./git.ts";
 import { createHistory } from "./history.ts";
 import { requestSchema, WS_PROTOCOL, type AppState, type Request, type Results, type ServerMessage } from "./protocol.ts";
+import { createRemote } from "./remote.ts";
 import { describeFolder, openFolder } from "./repo-group.ts";
 import { isAuthorizedSocket, isLocalHost } from "./security.ts";
 import type { SessionFiles } from "./session-files.ts";
@@ -139,6 +140,7 @@ export async function startApp(options: AppOptions): Promise<App> {
   });
   const info = options.claude?.info ?? claudeInfo;
   const history = createHistory();
+  const remote = createRemote();
   const consultOptions = (resume = false) => sessions.current.consultOptions({ resume });
   const refreshSessions = () => sessions.refresh().catch(reportError);
   const sessionsTimer = setInterval(() => sockets.clients.size > 0 && void refreshSessions(), SESSIONS_POLL_MS);
@@ -212,6 +214,14 @@ export async function startApp(options: AppOptions): Promise<App> {
     return null;
   }
 
+  /** Pelo `root`, recusa um pedido feito antes de uma troca de repositório. */
+  async function syncRemote<T>(root: string, project: string | null, action: (projectRoot: string) => Promise<T>): Promise<T> {
+    const { repo, notifyChanged } = current;
+    if (root !== repo.root) throw new Error("o repositório aberto mudou; tente de novo");
+    // Mesmo com erro, o fetch pode ter trazido commits.
+    return action(await repo.projectRoot(project)).finally(notifyChanged);
+  }
+
   const handlers: { [M in Request["method"]]: (params: Extract<Request, { method: M }>["params"]) => Promise<Results[M]> } = {
     command: ({ id, args }) => current.host.execute(id, args as Json),
     "git.file": (params) => current.repo.file(params),
@@ -243,6 +253,11 @@ export async function startApp(options: AppOptions): Promise<App> {
     "history.list": async ({ project, ...params }) => history.list(await current.repo.projectRoot(project), params),
     "history.commit": async ({ project, hash }) => history.commit(await current.repo.projectRoot(project), hash),
     "history.file": async ({ project, ...params }) => history.file(await current.repo.projectRoot(project), params),
+    "remote.status": async ({ project }) => remote.status(await current.repo.projectRoot(project)),
+    "remote.outgoing": async ({ project }) => remote.outgoing(await current.repo.projectRoot(project)),
+    "remote.fetch": async ({ root, project }) => (await syncRemote(root, project, remote.fetch), null),
+    "remote.pull": ({ root, project, strategy }) => syncRemote(root, project, (dir) => remote.pull(dir, strategy)),
+    "remote.push": ({ root, project, until }) => syncRemote(root, project, (dir) => remote.push(dir, until)),
     "folders.list": ({ path: dir }) => listFolders(dir === undefined ? path.dirname(current.repo.root) : dir),
     "repo.open": ({ path: dir, create = false }) => openRepo(dir, create),
     "project.create": async ({ root, path: project }) => {

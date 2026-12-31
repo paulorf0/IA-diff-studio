@@ -13,6 +13,7 @@ import { EmptyState } from "./EmptyState.tsx";
 import { HistoryAsk } from "./HistoryAsk.tsx";
 import { HistoryChart } from "./HistoryChart.tsx";
 import { HistoryFilters } from "./HistoryFilters.tsx";
+import { HistorySync } from "./HistorySync.tsx";
 
 const CommitFile = lazy(() => import("./CommitFile.tsx"));
 
@@ -160,6 +161,7 @@ function ProjectHistory({ repo, project, revision, connection, offline, approval
             </Suspense>
           ) : (
             <>
+              <HistorySync root={repo.root} project={project} revision={revision} connection={connection} offline={offline} />
               <div className="session-bar">
                 <button className="button" aria-pressed={filtersOpen} onClick={() => setFiltersOpen(!filtersOpen)}>
                   <Icon name="sidebar" />Filtros{active > 0 && <span className="badge">{active}</span>}

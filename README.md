@@ -32,6 +32,11 @@ vários projetos, escolha na lateral qual ver. Clique em um commit para ver os d
 Dá para pesquisar na mensagem, no autor e no hash, ou por um trecho de código adicionado ou removido, e filtrar por período,
 branch ou tag, autor, tipo (`feat`, `fix`…), pasta ou arquivo e merges. Clicar em uma barra do gráfico filtra por ela.
 
+No topo, **Fetch**, **Pull** e **Push** sincronizam a branch atual com o remoto, e **Publicar branch** a envia pela primeira vez.
+O push pergunta se deve enviar todos os commits ou só até um deles; os anteriores ao escolhido vão junto.
+Se houver commits dos dois lados, o pull pergunta se deve usar merge ou rebase; se der conflito, ele é desfeito. O push nunca é
+forçado. O login é o que o git já usa no terminal.
+
 Embaixo, pergunte ao Claude sobre o commit escolhido ou sobre os commits filtrados. A resposta sai na conversa ao lado.
 
 ## Sessões

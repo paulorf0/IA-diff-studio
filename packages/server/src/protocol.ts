@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { FolderList } from "./folders.ts";
 import type { FileContent, RepoInfo } from "./git.ts";
 import type { CommitDetail, HistoryPage } from "./history.ts";
+import type { Outgoing, PullResult, RemoteStatus } from "./remote.ts";
 import type { FolderStatus } from "./repo-group.ts";
 import type { Excerpt } from "./transcript.ts";
 
@@ -43,6 +44,8 @@ const historyFilters = z.object({
 
 export type HistoryFilters = z.output<typeof historyFilters>;
 
+export type { Outgoing, PullStrategy, RemoteStatus } from "./remote.ts";
+
 export const requestSchema = z.discriminatedUnion("method", [
   z.object({ id: z.number(), method: z.literal("command"), params: z.object({ id: z.string(), args: z.json() }) }),
   z.object({ id: z.number(), method: z.literal("git.file"), params: z.object({ target, path: z.string() }) }),
@@ -71,6 +74,16 @@ export const requestSchema = z.discriminatedUnion("method", [
   z.object({ id: z.number(), method: z.literal("history.file"), params: z.object({ project, hash: commitHash, path: z.string() }) }),
   z.object({ id: z.number(), method: z.literal("folders.list"), params: z.object({ path: z.string().min(1).nullable().optional() }) }),
   z.object({ id: z.number(), method: z.literal("repo.open"), params: z.object({ path: z.string().min(1), create: z.boolean().optional() }) }),
+  z.object({ id: z.number(), method: z.literal("remote.status"), params: z.object({ project }) }),
+  z.object({ id: z.number(), method: z.literal("remote.outgoing"), params: z.object({ project }) }),
+  z.object({ id: z.number(), method: z.literal("remote.fetch"), params: z.object({ root: z.string(), project }) }),
+  z.object({
+    id: z.number(),
+    method: z.literal("remote.pull"),
+    /** Sem `strategy`, não mexe em uma branch com commits dos dois lados. */
+    params: z.object({ root: z.string(), project, strategy: z.enum(["merge", "rebase"]).nullable() }),
+  }),
+  z.object({ id: z.number(), method: z.literal("remote.push"), params: z.object({ root: z.string(), project, until: commitHash }) }),
   z.object({ id: z.number(), method: z.literal("project.create"), params: z.object({ root: z.string(), path: z.string() }) }),
   /** Sem `session`, vai para a sessão aberta. */
   z.object({ id: z.number(), method: z.literal("claude.send"), params: z.object({ text: z.string().min(1), session: sessionId.optional() }) }),
@@ -134,6 +147,11 @@ export type Results = {
   "history.list": HistoryPage;
   "history.commit": CommitDetail;
   "history.file": FileVersions;
+  "remote.status": RemoteStatus;
+  "remote.outgoing": Outgoing;
+  "remote.fetch": null;
+  "remote.pull": PullResult;
+  "remote.push": null;
   "folders.list": FolderList;
   /** Com `needsGit`, nada foi aberto: a pasta não tem git e é preciso confirmar com `create`. */
   "repo.open": { needsGit: boolean };
