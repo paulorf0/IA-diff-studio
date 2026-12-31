@@ -4,6 +4,9 @@ import type { LineSelection } from "./editor.ts";
 
 export type Comment = { id: string; target: DiffTarget; path: string; lines: LineSelection; text: string };
 
+/** O comentário fala do arquivo como está em disco, e não do stage nem de uma versão anterior. */
+export const isAboutCurrentFile = ({ target, lines }: Comment) => target !== "staged" && lines.side === "modified";
+
 /** Só o que não dá para ler direto do arquivo precisa dizer de qual versão é. */
 const versionLabels: Record<DiffTarget, Record<LineSelection["side"], string>> = {
   working: { original: " (último commit)", modified: "" },

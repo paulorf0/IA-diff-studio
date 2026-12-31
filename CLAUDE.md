@@ -38,7 +38,10 @@ ou alterar plugin, serviço, painel ou a API.
 | Token, Host e Origin | `packages/server/src/security.ts` |
 | Layout e escolha da view por tipo de painel | `packages/web/src/App.tsx` |
 | Cliente WebSocket e estado da interface | `packages/web/src/connection.ts` |
-| Diff: abas, lista de mudanças e editor | `packages/web/src/views/{DiffView,FileList,DiffEditor}.tsx` |
+| Tela do diff: só junta as partes abaixo | `packages/web/src/views/DiffView.tsx` |
+| Abas abertas e modo de cada uma | `packages/web/src/views/Tabs.tsx`; a barra do arquivo em `FileBar.tsx` |
+| Conteúdo da aba: carregamento, editor ou aviso | `packages/web/src/views/{FileContent,DiffEditor}.tsx` |
+| Painel lateral e lista de mudanças | `packages/web/src/views/{SidePanel,FileList}.tsx` |
 | Todos os arquivos: árvore, filtro e editor | `packages/web/src/views/{FileTree,CodeEditor}.tsx`, `packages/web/src/tree.ts` |
 | Opções e funções comuns aos dois editores | `packages/web/src/editor.ts` |
 | Troca de repositório: painel e lista de recentes | `packages/web/src/{RepoPicker.tsx,recents.ts}` |
@@ -51,14 +54,14 @@ ou alterar plugin, serviço, painel ou a API.
 | Cores e layout (só tema escuro) | `packages/web/src/styles.css`; as do editor em `monaco.ts` |
 | Alça para redimensionar painéis (limites no CSS de cada um) | `packages/web/src/Resizer.tsx` |
 | Comentários do diff: armazenamento e texto enviado ao Claude | `packages/web/src/comments.ts` |
-| Comentários do diff: formulário e lista | `packages/web/src/views/{CommentBox,CommentList}.tsx` |
+| Comentários do diff: rascunho, formulário e lista | `packages/web/src/views/{useDraft,CommentBox,CommentList}.tsx` |
 | Recursos e linguagens do Monaco | `packages/web/src/monaco.ts` |
 
 ## Fluxos
 
 - **Diff ao vivo:** `watcher` → `host.emit("repo:changed")` → plugin chama `ctx.git.diff` e `ctx.panels.update`
   → `host.onChange` → `app.ts` envia o `state` inteiro → React redesenha.
-- **Conteúdo de um arquivo:** não vem no `state`; `DiffView` pede `git.file` quando o arquivo ou `revision` muda.
+- **Conteúdo de um arquivo:** não vem no `state`; `FileContent` pede `git.file` quando o arquivo ou `revision` muda.
 - **Arquivo sem diff:** a aba "Arquivos" pede `files.list` e `files.read`, também a cada `revision`. Os ignorados pelo git ficam
   de fora, e `Repo.read` recusa caminhos que não estejam na lista.
 - **Chat:** `claude.send` entra na fila do `ClaudeService` da sessão aberta; cada mudança reenvia o `ChatState` inteiro.
