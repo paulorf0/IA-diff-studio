@@ -255,6 +255,7 @@ export async function startApp(options: AppOptions): Promise<App> {
     "history.file": async ({ project, ...params }) => history.file(await current.repo.projectRoot(project), params),
     "remote.status": async ({ project }) => remote.status(await current.repo.projectRoot(project)),
     "remote.outgoing": async ({ project }) => remote.outgoing(await current.repo.projectRoot(project)),
+    "remote.mergeInfo": async ({ project }) => remote.mergeInfo(await current.repo.projectRoot(project)),
     "remote.fetch": async ({ root, project }) => (await syncRemote(root, project, remote.fetch), null),
     "remote.pull": ({ root, project, strategy }) => syncRemote(root, project, (dir) => remote.pull(dir, strategy)),
     "remote.push": ({ root, project, until }) => syncRemote(root, project, (dir) => remote.push(dir, until)),

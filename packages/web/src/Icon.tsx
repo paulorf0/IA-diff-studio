@@ -29,6 +29,7 @@ const shapes = {
   refresh: <path d="M13 8a5 5 0 1 1-1.5-3.5L13 6M13 3v3h-3" />,
   pull: <path d="M8 2.5v8M4.5 7L8 10.5 11.5 7M3 13.5h10" />,
   push: <path d="M8 13.5v-8M4.5 9L8 5.5 11.5 9M3 2.5h10" />,
+  link: <path d="M7 9a2.5 2.5 0 0 0 3.5 0l2-2A2.5 2.5 0 0 0 9 3.5l-1 1M9 7a2.5 2.5 0 0 0-3.5 0l-2 2A2.5 2.5 0 0 0 7 12.5l1-1" />,
   sidebar: <path d="M2 3h12v10H2zM6 3v10" />,
   file: <path d="M4 2h5l3 3v9H4zM9 2v3h3" />,
   warning: <path d="M8 2.5L14 13H2zM8 6.5v3M8 11v.4" />,

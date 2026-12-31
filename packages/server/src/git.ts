@@ -57,7 +57,15 @@ export interface Repo extends GitApi {
   fingerprint(): Promise<string>;
 }
 
-export function runGit(cwd: string, args: string[], { maxBuffer = MAX_OUTPUT_BYTES, timeout = 0, env = {} as NodeJS.ProcessEnv } = {}): Promise<Buffer> {
+type GitOptions = { maxBuffer?: number; timeout?: number; env?: NodeJS.ProcessEnv };
+
+export const runGit = (cwd: string, args: string[], options?: GitOptions): Promise<Buffer> =>
+  runGitWithMessages(cwd, args, options).then(({ stdout }) => stdout);
+
+/** Em `stderr` vêm os avisos do git e, em um push, a resposta do remoto. */
+export function runGitWithMessages(
+  cwd: string, args: string[], { maxBuffer = MAX_OUTPUT_BYTES, timeout = 0, env = {} }: GitOptions = {},
+): Promise<{ stdout: Buffer; stderr: string }> {
   return new Promise((resolve, reject) => {
     const child = execFile("git", args, {
       cwd,
@@ -68,7 +76,7 @@ export function runGit(cwd: string, args: string[], { maxBuffer = MAX_OUTPUT_BYT
       // Sem isto, ler o status disputaria o lock do índice com outros comandos git.
       env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C", ...env },
     }, (error, stdout, stderr) => {
-      if (!error) resolve(stdout);
+      if (!error) resolve({ stdout, stderr: stderr.toString() });
       else if (error.code === "ENOENT") reject(new Error("git não encontrado; instale-o e tente de novo"));
       else if (error.killed && !error.code) reject(new Error("o git demorou demais para responder"));
       else reject(Object.assign(new Error(stderr.toString().trim() || error.message), { code: error.code }));

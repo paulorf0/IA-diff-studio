@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { runGit, splitNul } from "./git.ts";
+import { runGit, runGitWithMessages, splitNul } from "./git.ts";
+import { parseHosting, type Hosting } from "./hosting.ts";
 
 /** Inclui o tempo de um login em outra janela e de um envio grande. */
 const NETWORK_TIMEOUT_MS = 5 * 60_000;
@@ -24,6 +25,21 @@ export type Outgoing = {
   commits: { hash: string; parents: string[]; title: string; author: string }[];
   /** Quantos são, inclusive os que passam do limite e não vieram em `commits`. */
   total: number;
+};
+
+/** O que é preciso para montar o link que cria um merge no site do repositório. */
+export type MergeInfo = Hosting & {
+  /** Branches que estão no remoto. */
+  branches: string[];
+  /** A branch atual, com o nome dela no remoto; `null` se não estiver lá. */
+  source: string | null;
+  /** A branch principal do remoto. */
+  target: string | null;
+};
+
+export type PushResult = {
+  /** Link que o remoto respondeu ao push; nem todos respondem. */
+  merge: { url: string; type: "new" | "existing" } | null;
 };
 
 export type PullStrategy = "merge" | "rebase";
@@ -53,10 +69,19 @@ function describeError(message: string): string {
   return message;
 }
 
-async function run(root: string, args: string[]): Promise<void> {
+/** Procura nas linhas do remoto, que também podem ter links de avisos e de documentação. */
+function findMergeLink(messages: string): PushResult["merge"] {
+  const links = messages.split("\n").filter((line) => line.startsWith("remote:")).flatMap((line) => line.match(/https?:\/\/\S+/g) ?? []);
+  const url = links.find((link) => /\/(merge_requests|pull|pulls|pull-requests|compare)\//.test(link));
+  return url ? { url, type: /\/\d+\/?$/.test(url) ? "existing" : "new" } : null;
+}
+
+/** Devolve as mensagens do git e do remoto. */
+async function run(root: string, args: string[]): Promise<string> {
   try {
     // Sem isto, o git e o ssh esperariam uma senha no terminal, que ninguém veria.
-    await runGit(root, args, { timeout: NETWORK_TIMEOUT_MS, env: { GIT_TERMINAL_PROMPT: "0", SSH_ASKPASS_REQUIRE: "force" } });
+    const { stderr } = await runGitWithMessages(root, args, { timeout: NETWORK_TIMEOUT_MS, env: { GIT_TERMINAL_PROMPT: "0", SSH_ASKPASS_REQUIRE: "force" } });
+    return stderr;
   } catch (error) {
     // O endereço do remoto pode ter uma senha.
     throw new Error(describeError((error as Error).message.replace(/\/\/[^/@\s]+@/g, "//")), { cause: error });
@@ -146,6 +171,24 @@ export function createRemote() {
       return { head, commits, total: Number(total) };
     },
 
+    async mergeInfo(root: string): Promise<MergeInfo> {
+      const { status: { remotes }, tracked } = await readStatus(root);
+      const remote = tracked?.remote ?? (remotes.includes("origin") ? "origin" : remotes[0]);
+      if (!remote) throw new Error("o repositório não tem um remoto");
+      const prefix = `refs/remotes/${remote}/`;
+      const [address, listed, main] = await Promise.all([
+        read(root, ["remote", "get-url", remote]),
+        read(root, ["for-each-ref", "--sort=-committerdate", "--format=%(refname)", prefix]),
+        read(root, ["symbolic-ref", "-q", `${prefix}HEAD`]),
+      ]);
+      const hosting = parseHosting(address ?? "");
+      if (!hosting) throw new Error(`o remoto "${remote}" é uma pasta, e não um site como GitHub ou GitLab`);
+      const branches = (listed ?? "").split("\n").filter(Boolean).map((ref) => ref.slice(prefix.length)).filter((name) => name !== "HEAD");
+      const source = tracked?.ref.replace(/^refs\/heads\//, "") ?? null;
+      const target = main?.slice(prefix.length) ?? ["main", "master"].find((name) => branches.includes(name)) ?? null;
+      return { ...hosting, branches, source, target };
+    },
+
     fetch: (root: string) => exclusive(root, () => run(root, ["fetch", "--all"])),
 
     pull: (root: string, strategy: PullStrategy | null) => exclusive(root, async (): Promise<PullResult> => {
@@ -165,22 +208,21 @@ export function createRemote() {
     }),
 
     /** Envia a branch atual até o commit `until`, nunca à força. Sem branch remota, cria uma com o mesmo nome. */
-    push: (root: string, until: string) => exclusive(root, async (): Promise<null> => {
+    push: (root: string, until: string) => exclusive(root, async (): Promise<PushResult> => {
       const { status, tracked } = await readStatus(root);
       const { branch } = status;
       if (branch === null) throw new Error("você não está em uma branch; troque para uma antes do push");
       const isInBranch = await runGit(root, ["merge-base", "--is-ancestor", until, `refs/heads/${branch}`]).then(() => true, () => false);
       if (!isInBranch) throw new Error("o commit escolhido não está mais na branch atual; escolha de novo");
       if (tracked) {
-        await run(root, ["push", tracked.remote, `${until}:${tracked.ref}`]);
-        return null;
+        return { merge: findMergeLink(await run(root, ["push", tracked.remote, `${until}:${tracked.ref}`])) };
       }
       const remote = defaultRemote(status);
-      await run(root, ["push", remote, `${until}:refs/heads/${branch}`]);
+      const messages = await run(root, ["push", remote, `${until}:refs/heads/${branch}`]);
       // O --set-upstream só vale ao enviar a branch inteira.
       await runGit(root, ["config", `branch.${branch}.remote`, remote]);
       await runGit(root, ["config", `branch.${branch}.merge`, `refs/heads/${branch}`]);
-      return null;
+      return { merge: findMergeLink(messages) };
     }),
   };
 }

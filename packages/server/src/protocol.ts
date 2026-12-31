@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { FolderList } from "./folders.ts";
 import type { FileContent, RepoInfo } from "./git.ts";
 import type { CommitDetail, HistoryPage } from "./history.ts";
-import type { Outgoing, PullResult, RemoteStatus } from "./remote.ts";
+import type { MergeInfo, Outgoing, PullResult, PushResult, RemoteStatus } from "./remote.ts";
 import type { FolderStatus } from "./repo-group.ts";
 import type { Excerpt } from "./transcript.ts";
 
@@ -44,7 +44,8 @@ const historyFilters = z.object({
 
 export type HistoryFilters = z.output<typeof historyFilters>;
 
-export type { Outgoing, PullStrategy, RemoteStatus } from "./remote.ts";
+export type { HostingService } from "./hosting.ts";
+export type { MergeInfo, Outgoing, PullStrategy, RemoteStatus } from "./remote.ts";
 
 export const requestSchema = z.discriminatedUnion("method", [
   z.object({ id: z.number(), method: z.literal("command"), params: z.object({ id: z.string(), args: z.json() }) }),
@@ -76,6 +77,7 @@ export const requestSchema = z.discriminatedUnion("method", [
   z.object({ id: z.number(), method: z.literal("repo.open"), params: z.object({ path: z.string().min(1), create: z.boolean().optional() }) }),
   z.object({ id: z.number(), method: z.literal("remote.status"), params: z.object({ project }) }),
   z.object({ id: z.number(), method: z.literal("remote.outgoing"), params: z.object({ project }) }),
+  z.object({ id: z.number(), method: z.literal("remote.mergeInfo"), params: z.object({ project }) }),
   z.object({ id: z.number(), method: z.literal("remote.fetch"), params: z.object({ root: z.string(), project }) }),
   z.object({
     id: z.number(),
@@ -149,9 +151,10 @@ export type Results = {
   "history.file": FileVersions;
   "remote.status": RemoteStatus;
   "remote.outgoing": Outgoing;
+  "remote.mergeInfo": MergeInfo;
   "remote.fetch": null;
   "remote.pull": PullResult;
-  "remote.push": null;
+  "remote.push": PushResult;
   "folders.list": FolderList;
   /** Com `needsGit`, nada foi aberto: a pasta não tem git e é preciso confirmar com `create`. */
   "repo.open": { needsGit: boolean };

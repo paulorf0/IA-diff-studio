@@ -4,10 +4,12 @@ import type { Connection } from "../connection.ts";
 import { countCommits } from "../history.ts";
 import { Icon } from "../Icon.tsx";
 import { useLoaded } from "../useLoaded.ts";
+import { LinkActions } from "./LinkActions.tsx";
+import { MergeDialog } from "./MergeDialog.tsx";
 import { PushDialog } from "./PushDialog.tsx";
 
 type Action = "fetch" | "pull" | "push";
-type Notice = { type: "done" | "error"; text: string } | { type: "diverged"; ahead: number; behind: number };
+type Notice = { type: "done" | "error"; text: string; link?: string } | { type: "diverged"; ahead: number; behind: number };
 
 function describe({ branch, hasCommits, remotes, upstream, ahead, behind }: RemoteStatus): string {
   if (branch === null) return "Fora de uma branch: troque para uma para usar pull e push";
@@ -24,6 +26,7 @@ export function HistorySync({ root, project, revision, connection, offline }: Pr
   const [running, setRunning] = useState<Action | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [choosing, setChoosing] = useState(false);
+  const [merging, setMerging] = useState(false);
   const [finished, setFinished] = useState(0);
   const loaded = useLoaded("remoto", revision + finished, () => connection.request("remote.status", { project }));
   if (!loaded) return <div className="history-sync" />;
@@ -50,8 +53,11 @@ export function HistorySync({ root, project, revision, connection, offline }: Pr
     return { type: "done", text: result.commits === 0 ? "Nada novo no remoto." : `Pull concluído: ${countCommits(result.commits)} do remoto.` };
   });
   const push = (until: string, count: number) => run("push", async () => {
-    await connection.request("remote.push", { root, project, until });
-    return { type: "done", text: upstream === null ? `Branch ${branch} publicada.` : `Push concluído: ${countCommits(count)} para ${upstream}.` };
+    const { merge } = await connection.request("remote.push", { root, project, until });
+    const text = upstream === null ? `Branch ${branch} publicada.` : `Push concluído: ${countCommits(count)} para ${upstream}.`;
+    if (!merge) return { type: "done", text };
+    const about = merge.type === "existing" ? "Esta branch já tem um merge aberto." : 'O remoto enviou o link para criar o merge; para escolher o destino, use "Link de merge".';
+    return { type: "done", text: `${text} ${about}`, link: merge.url };
   });
 
   const blocked = offline || running !== null;
@@ -74,8 +80,12 @@ export function HistorySync({ root, project, revision, connection, offline }: Pr
           <button className={`button${canPush ? " primary" : ""}`} disabled={blocked || !canPush} title={pushTitle} aria-haspopup="dialog" onClick={() => setChoosing(true)}>
             <Icon name="push" />{running === "push" ? "Enviando…" : isNew ? "Publicar branch" : "Push"}{ahead > 0 && ` (${ahead})`}
           </button>
+          <button className="button" disabled={offline || remotes.length === 0} title="Link que abre a criação do merge no GitHub, GitLab etc." aria-haspopup="dialog" onClick={() => setMerging(true)}>
+            <Icon name="link" />Link de merge
+          </button>
         </div>
       </div>
+      {merging && <MergeDialog project={project} status={status} revision={revision} connection={connection} onClose={() => setMerging(false)} />}
       {choosing && branch !== null && (
         <PushDialog
           project={project} branch={branch} upstream={upstream} revision={revision} connection={connection} offline={offline}
@@ -94,7 +104,7 @@ export function HistorySync({ root, project, revision, connection, offline }: Pr
               <button className="button" disabled={blocked} title="Cria um commit que une os dois lados" onClick={() => pull("merge")}>Merge</button>
               <button className="button" disabled={blocked} title="Refaz os seus commits depois dos do remoto" onClick={() => pull("rebase")}>Rebase</button>
             </>
-          ) : <p>{notice.text}</p>}
+          ) : <><p>{notice.text}</p>{notice.link && <LinkActions link={notice.link} label="Copiar link" />}</>}
           <button className="icon-button" aria-label="Fechar aviso" onClick={() => setNotice(null)}><Icon name="close" /></button>
         </div>
       )}

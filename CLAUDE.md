@@ -37,6 +37,7 @@ ou alterar serviço, painel ou a API.
 | Leitura do diff e dos arquivos do projeto, e recusa de mudanças | `packages/server/src/git.ts` |
 | Histórico de commits: leitura, filtros e contagens | `packages/server/src/history.ts` |
 | Fetch, pull e push da branch atual | `packages/server/src/remote.ts`; a barra em `packages/web/src/views/HistorySync.tsx` e a escolha dos commits em `PushDialog.tsx` |
+| Link que cria o merge no site do repositório | `packages/web/src/mergeLink.ts` e `views/MergeDialog.tsx`; o site, pelo endereço do remoto, em `packages/server/src/hosting.ts` |
 | Pasta com vários projetos: junta os repositórios em um diff só | `packages/server/src/repo-group.ts` |
 | Detecção de mudanças por consulta periódica | `packages/server/src/watcher.ts` |
 | Abrir um arquivo no VS Code, na linha escolhida | `packages/server/src/vscode.ts`; o botão, `offerOpenLine` em `packages/web/src/editor.ts` |

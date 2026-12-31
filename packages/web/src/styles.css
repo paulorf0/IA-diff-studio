@@ -36,6 +36,7 @@ button:disabled, select:disabled, textarea:disabled { cursor: default; }
 /* Botões */
 .button { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--line); border-radius: 5px; background: var(--bg); font-size: 13px; white-space: nowrap; }
 .button:hover { background: var(--selected); }
+a.button { color: var(--text); text-decoration: none; }
 .button.primary { border-color: var(--accent); background: var(--accent); color: var(--on-accent); font-weight: 600; }
 .button.primary:hover { background: color-mix(in srgb, var(--accent) 85%, white); }
 .button.danger { border-color: var(--del); background: var(--del-bg); color: var(--del); font-weight: 600; }
@@ -452,6 +453,16 @@ textarea:disabled { background: var(--raised); }
 .commit-files li { display: flex; align-items: center; gap: 8px; height: 24px; font-size: 13px; }
 .commit-files li span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .session-dialog .link { margin-right: auto; }
+.merge-form { margin: 12px 0 14px; font-size: 13px; }
+.merge-form label { display: block; flex: 1 1 0; min-width: 0; margin-bottom: 12px; font-weight: 600; }
+.merge-form select { width: 100%; height: 32px; margin-top: 4px; padding: 0 8px; border: 1px solid var(--edge); border-radius: 5px; background: var(--bg); font-weight: 400; }
+.merge-form p { margin: 0 0 12px; }
+.merge-form p b { color: var(--text); }
+.merge-form small { color: var(--muted); }
+.merge-branches, .merge-link { display: flex; gap: 8px; }
+.merge-link { margin-bottom: 8px; }
+.merge-link input { flex: 1; min-width: 0; height: 32px; margin: 0; padding: 0 8px; border: 1px solid var(--edge); border-radius: 5px; background: var(--bg); font: 12px var(--mono); }
+.merge-link .button { height: 32px; }
 .session-dialog .push-list { max-height: min(320px, calc(100vh - 260px)); margin: 0 0 14px; padding: 4px; border: 1px solid var(--line); border-radius: 5px; background: var(--bg); list-style: none; overflow: auto; font-size: 13px; }
 .push-list button { width: 100%; display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 8px; border: 0; border-radius: 4px; background: none; color: var(--muted); text-align: left; }
 .push-list button:hover, .push-list button[aria-pressed="true"] { background: var(--selected); }

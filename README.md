@@ -37,6 +37,10 @@ O push pergunta se deve enviar todos os commits ou só até um deles; os anterio
 Se houver commits dos dois lados, o pull pergunta se deve usar merge ou rebase; se der conflito, ele é desfeito. O push nunca é
 forçado. O login é o que o git já usa no terminal.
 
+**Link de merge** monta o link que abre a criação do merge (pull request ou merge request) com as branches já preenchidas, para
+copiar e terminar no navegador. Depois de um push, aparece também o link que o próprio remoto responder.
+Funciona com GitHub, GitLab, Bitbucket Cloud, Azure DevOps, Gitea e Forgejo.
+
 Embaixo, pergunte ao Claude sobre o commit escolhido ou sobre os commits filtrados. A resposta sai na conversa ao lado.
 
 ## Sessões
