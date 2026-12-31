@@ -32,10 +32,11 @@ type Props = {
   onToggleComments: () => void;
   onSendComments: (comments: Comment[], session?: SessionInfo) => Promise<void>;
   sessions: SessionInfo[];
+  recipient: string;
   currentSessionId: string | undefined;
   commands: AppState["commands"];
   onCommand: (id: string) => void;
-  onAskClaude: () => void;
+  onAsk: () => void;
   onOpenLine: (path: string, line: number) => void;
   onCommit: (request: CommitRequest) => void;
   onDiscard: (target: Diff["target"], paths: string[]) => Promise<unknown>;
@@ -106,12 +107,12 @@ export default function DiffView(props: Props) {
           />
         ) : (
           <EmptyState icon="check" title={emptyTitle} text={emptyText}>
-            <button className="button primary" onClick={props.onAskClaude}>Pedir uma mudança ao Claude</button>
+            <button className="button primary" onClick={props.onAsk}>Pedir uma mudança no chat</button>
           </EmptyState>
         )}
         {approval || (
           <CommentList
-            comments={comments} sessions={props.sessions} currentId={props.currentSessionId} offline={offline}
+            comments={comments} sessions={props.sessions} currentId={props.currentSessionId} recipient={props.recipient} offline={offline}
             open={props.commentsOpen} onToggle={props.onToggleComments} onSend={props.onSendComments}
             onEdit={editComment} onRemove={removeComments}
           />

@@ -1,25 +1,23 @@
 import { useEffect, useState } from "react";
-import type { ChatItem, ToolDetail } from "@studio/server/protocol";
+import type { ToolDetail, ToolItem, ToolKind } from "@studio/server/protocol";
 import { Icon, type IconName } from "./Icon.tsx";
-
-type Tool = Extract<ChatItem, { type: "tool" }>;
 
 export type LoadTool = (id: string) => Promise<ToolDetail>;
 
-const statuses: Record<Tool["status"], { icon: IconName; label: string }> = {
+const statuses: Record<ToolItem["status"], { icon: IconName; label: string }> = {
   running: { icon: "clock", label: "Em andamento" },
   done: { icon: "check", label: "Concluído" },
   error: { icon: "warning", label: "Deu erro" },
   stopped: { icon: "pause", label: "Sem resultado" },
 };
 
-const fileVerbs: Record<string, string> = { Read: "Ler", Edit: "Alterar", Write: "Escrever", NotebookEdit: "Alterar" };
+const fileVerbs: Partial<Record<ToolKind, string>> = { read: "Ler", edit: "Alterar", write: "Escrever" };
 
-function describe({ name, description, detail }: Tool): { title: string; subtitle: string | null } {
-  const verb = fileVerbs[name];
+function describe({ kind, name, description, detail }: ToolItem): { title: string; subtitle: string | null } {
+  const verb = fileVerbs[kind];
   if (verb) return { title: `${verb} ${detail.split(/[\\/]/).at(-1)}`, subtitle: null };
-  if (name === "Grep" || name === "Glob") return { title: `Buscar ${detail}`, subtitle: null };
-  const title = description ?? name.replace(/^mcp__(.+?)__/, "$1: ");
+  if (kind === "search") return { title: `Buscar ${detail}`, subtitle: null };
+  const title = description ?? name;
   return { title, subtitle: detail === title || detail === "{}" ? null : detail };
 }
 
@@ -42,8 +40,8 @@ function Detail({ detail: { request, output } }: { detail: ToolDetail }) {
   );
 }
 
-/** Uma ação do Claude, que mostra o pedido e o resultado completos ao ser expandida. */
-export function ToolCard({ item, load }: { item: Tool; load: LoadTool }) {
+/** Uma ação da IA, que mostra o pedido e o resultado completos ao ser expandida. */
+export function ToolCard({ item, load }: { item: ToolItem; load: LoadTool }) {
   const [detail, setDetail] = useState<ToolDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);

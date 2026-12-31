@@ -31,7 +31,7 @@ export function HistoryAsk({ scope, hash, filtered, offline, onScope, onAsk }: P
   };
 
   return (
-    <form className="history-ask" aria-label="Perguntar ao Claude" onSubmit={submit}>
+    <form className="history-ask" aria-label="Perguntar no chat" onSubmit={submit}>
       {error && <p className="message error" role="alert">{error}</p>}
       <div>
         <div className="segmented" role="group" aria-label="Sobre o que perguntar">
@@ -43,8 +43,8 @@ export function HistoryAsk({ scope, hash, filtered, offline, onScope, onAsk }: P
       </div>
       <div>
         <input
-          aria-label="Pergunta para o Claude" value={question} disabled={offline || busy}
-          placeholder={scope === "commit" ? "Pergunte ao Claude sobre este commit" : "Peça ao Claude para achar algo nos commits"}
+          aria-label="Pergunta para o assistente" value={question} disabled={offline || busy}
+          placeholder={scope === "commit" ? "Pergunte sobre este commit" : "Busque algo nos commits"}
           onChange={(event) => setQuestion(event.target.value)}
         />
         <button className="button primary" disabled={offline || busy || question.trim() === ""}>{busy ? "Enviando…" : "Perguntar"}</button>

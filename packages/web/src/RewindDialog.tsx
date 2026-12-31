@@ -4,19 +4,19 @@ import type { Connection } from "./connection.ts";
 import { Dialog } from "./SessionDialogs.tsx";
 import { Counts } from "./views/FileList.tsx";
 
-const options: { restore: RewindScope; label: string; detail: string }[] = [
+const optionsFor = (agent: string): { restore: RewindScope; label: string; detail: string }[] => [
   { restore: "both", label: "Código e conversa", detail: "Os arquivos e a conversa voltam para antes desta mensagem." },
-  { restore: "conversation", label: "Só a conversa", detail: "O Claude esquece daqui em diante. Os arquivos ficam como estão." },
+  { restore: "conversation", label: "Só a conversa", detail: `O ${agent} esquece daqui em diante. Os arquivos ficam como estão.` },
   { restore: "code", label: "Só o código", detail: "Os arquivos voltam. A conversa continua inteira." },
 ];
 
 const MAX_FILES = 6;
 
-function CodeChanges({ preview }: { preview: RewindPreview | null }) {
+function CodeChanges({ preview, agent }: { preview: RewindPreview | null; agent: string }) {
   if (!preview) return <p>Vendo o que mudaria nos arquivos…</p>;
   if (preview.type === "unavailable") return <p>Não dá para voltar o código. {preview.reason}</p>;
   const { files, additions, deletions } = preview;
-  if (files.length === 0) return <p>O Claude não alterou arquivos com as ferramentas de edição depois desta mensagem.</p>;
+  if (files.length === 0) return <p>O {agent} não alterou arquivos com as ferramentas de edição depois desta mensagem.</p>;
   return (
     <>
       <p>
@@ -36,6 +36,8 @@ function CodeChanges({ preview }: { preview: RewindPreview | null }) {
 
 type Props = {
   connection: Connection;
+  /** Nome da IA. */
+  agent: string;
   session: string;
   message: { id: string; text: string };
   offline: boolean;
@@ -44,7 +46,7 @@ type Props = {
 };
 
 /** Escolha do que volta para antes da mensagem, como no `/rewind` do Claude Code. */
-export function RewindDialog({ connection, session, message, offline, onDone, onClose }: Props) {
+export function RewindDialog({ connection, agent, session, message, offline, onDone, onClose }: Props) {
   const [preview, setPreview] = useState<RewindPreview | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -70,10 +72,10 @@ export function RewindDialog({ connection, session, message, offline, onDone, on
   return (
     <Dialog title="Voltar para antes desta mensagem" onClose={onClose}>
       <blockquote className="rewind-message">{message.text}</blockquote>
-      <CodeChanges preview={preview} />
+      <CodeChanges preview={preview} agent={agent} />
       {error && <p className="message error" role="alert">{error}</p>}
       <div className="rewind-options">
-        {options.map(({ restore, label, detail }) => (
+        {optionsFor(agent).map(({ restore, label, detail }) => (
           <button key={restore} disabled={busy || offline || (restore !== "conversation" && !canRestoreCode)} onClick={() => rewind(restore)}>
             <b>{label}</b><small>{detail}</small>
           </button>

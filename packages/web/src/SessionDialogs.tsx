@@ -30,7 +30,7 @@ export function RemoveDialog({ count, canArchive, onArchive, onRemove, onClose }
   return (
     <Dialog title={`Remover ${countSessions(count)}?`} onClose={onClose}>
       <p>
-        {count === 1 ? "A conversa sai" : "As conversas saem"} do computador e do <code>claude --resume</code>. Não dá para desfazer.
+        {count === 1 ? "A conversa sai" : "As conversas saem"} do computador, e não dá mais para continuar no terminal. Não dá para desfazer.
         O código dos repositórios não muda.
       </p>
       <div className="actions">

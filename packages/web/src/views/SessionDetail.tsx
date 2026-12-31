@@ -5,7 +5,7 @@ import { ChatMessage } from "../Chat.tsx";
 import type { Connection } from "../connection.ts";
 import { Icon } from "../Icon.tsx";
 import { Resizer } from "../Resizer.tsx";
-import { resumeCommand, statusLabels } from "../sessions.ts";
+import { statusLabels } from "../sessions.ts";
 
 type Props = {
   session: SessionInfo;
@@ -23,7 +23,7 @@ type Props = {
 
 /** Use com `key={session.id}`. */
 export function SessionDetail({ session, connection, offline, opening, report, onOpen, onRename, onDuplicate, onArchive, onRemove, onMenu }: Props) {
-  const { id, title, status, detail, updatedAt, repo, root, branch, tag, archived, isHere } = session;
+  const { id, agent, resumeCommand, title, status, detail, updatedAt, repo, root, branch, tag, archived, isHere } = session;
   const [preview, setPreview] = useState<Results["sessions.preview"] | null>(null);
   const [folder, setFolder] = useState<Results["sessions.folder"] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -50,7 +50,7 @@ export function SessionDetail({ session, connection, offline, opening, report, o
   const { icon, label } = archived ? { icon: "archive" as const, label: "Arquivada" } : statusLabels[status];
   const approval = preview?.approvals[0];
   const branchMoved = folder?.type === "ready" && branch !== null && folder.branch !== null && folder.branch !== branch;
-  const copy = () => void navigator.clipboard.writeText(resumeCommand(id)).then(() => setCopied(true), () => {});
+  const copy = () => void navigator.clipboard.writeText(resumeCommand).then(() => setCopied(true), () => {});
 
   return (
     <aside className="session-detail" aria-label="Sessão escolhida">
@@ -63,6 +63,7 @@ export function SessionDetail({ session, connection, offline, opening, report, o
         </div>
         <dl>
           <dt>Situação</dt><dd data-needs={status === "approval" || status === "answered"}><Icon name={icon} />{label}</dd>
+          <dt>Assistente</dt><dd>{agent.name}</dd>
           <dt>Repositório</dt><dd title={root ?? undefined}>{repo}</dd>
           <dt>Branch</dt><dd>{branch ?? <span>Nenhuma</span>}</dd>
           <dt>Etiqueta</dt><dd>{tag ?? <span>Nenhuma</span>}</dd>
@@ -80,8 +81,8 @@ export function SessionDetail({ session, connection, offline, opening, report, o
         {preview?.items.length === 0 && <p className="empty">Nenhuma mensagem nesta sessão.</p>}
         {preview && approval && (
           <ApprovalCard
-            key={approval.id} approval={approval} total={preview.approvals.length} offline={offline}
-            onAnswer={(allow) => report(connection.request("claude.answer", { approvalId: approval.id, allow }))}
+            key={approval.id} approval={approval} agent={agent.name} total={preview.approvals.length} offline={offline}
+            onAnswer={(allow) => report(connection.request("chat.answer", { approvalId: approval.id, allow }))}
           />
         )}
       </div>
@@ -107,7 +108,7 @@ export function SessionDetail({ session, connection, offline, opening, report, o
           <button className="button" disabled={offline} onClick={onRemove}><Icon name="trash" />Remover</button>
         </div>
         <div className="resume" title={root ? `Rode na pasta ${root}` : undefined}>
-          <code>{resumeCommand(id)}</code>
+          <code>{resumeCommand}</code>
           <button className="icon-button" aria-label="Copiar comando" title={copied ? "Copiado" : "Copiar comando"} onClick={copy}><Icon name={copied ? "check" : "copy"} /></button>
         </div>
       </footer>

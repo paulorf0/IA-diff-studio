@@ -1,7 +1,9 @@
 import { stripVTControlCharacters } from "node:util";
 import type { SessionMessage } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
-import type { ChatItem, ToolDetail } from "./protocol.ts";
+import type { ChatItem, ToolDetail, ToolItem, ToolKind, ToolRequest } from "../../protocol.ts";
+import type { Cut } from "../agent.ts";
+import { clip, describeInput, listInput } from "../shared.ts";
 
 type Input = Record<string, unknown>;
 
@@ -24,21 +26,20 @@ const resultSchema = z.object({
   content: z.union([z.string(), z.array(z.looseObject({ type: z.string() }))]).optional(),
 });
 
-const MAX_DETAIL_LENGTH = 100_000;
-
 export type ToolUse = { id: string; name: string; input: Input };
 export type ToolResult = { id: string; failed: boolean; output: string };
 
-export function describeInput(input: Input): string {
-  for (const key of ["command", "file_path", "notebook_path", "pattern", "url", "query", "description"]) {
-    if (typeof input[key] === "string") return input[key];
-  }
-  return JSON.stringify(input);
-}
+const kinds: Record<string, ToolKind> = {
+  Bash: "command", PowerShell: "command", Read: "read", Edit: "edit", NotebookEdit: "edit", Write: "write", Grep: "search", Glob: "search",
+};
 
-export function toolItem({ id, name, input }: ToolUse): Extract<ChatItem, { type: "tool" }> {
+export const toolKind = (name: string): ToolKind => kinds[name] ?? "other";
+
+export const toolName = (name: string) => name.replace(/^mcp__(.+?)__/, "$1: ");
+
+export function toolItem({ id, name, input }: ToolUse): ToolItem {
   const description = typeof input.description === "string" && input.description.trim() !== "" ? input.description : null;
-  return { type: "tool", id, name, description, detail: describeInput(input), status: "running" };
+  return { type: "tool", id, kind: toolKind(name), name: toolName(name), description, detail: describeInput(input), status: "running" };
 }
 
 /** Os resultados de ações que uma mensagem do tipo `user` traz. */
@@ -51,27 +52,20 @@ export function toolResults(content: unknown): ToolResult[] {
       if (typeof part.text === "string") return part.text;
       return part.type === "image" ? "[imagem]" : JSON.stringify(part);
     });
-    const output = stripVTControlCharacters(parts.join("\n")).replace(REMINDERS, "").trim();
+    const output = clip(stripVTControlCharacters(parts.join("\n")).replace(REMINDERS, "").trim());
     return [{ id: data.tool_use_id, failed: data.is_error ?? false, output }];
   });
 }
 
-const limit = (text: string) => (text.length > MAX_DETAIL_LENGTH ? `${text.slice(0, MAX_DETAIL_LENGTH)}\n… (cortado)` : text);
-
-export function toolDetail({ name, input }: ToolUse, output: string | null): ToolDetail {
+export function toolRequest({ name, input }: ToolUse): ToolRequest {
   const { file_path: path, old_string: before, new_string: after, content, command } = input;
-  const result = output === null ? null : limit(output);
   if (typeof path === "string") {
     if (name === "Edit" && typeof before === "string" && typeof after === "string") {
-      return { request: { type: "edit", path, before: limit(before), after: limit(after) }, output: result };
+      return { type: "edit", path, before: clip(before), after: clip(after) };
     }
-    if (name === "Write" && typeof content === "string") {
-      return { request: { type: "edit", path, before: "", after: limit(content) }, output: result };
-    }
+    if (name === "Write" && typeof content === "string") return { type: "edit", path, before: "", after: clip(content) };
   }
-  const text = typeof command === "string" ? command : Object.entries(input)
-    .map(([key, value]) => `${key}: ${typeof value === "string" ? value : JSON.stringify(value, null, 2)}`).join("\n");
-  return { request: { type: "text", text: limit(text) }, output: result };
+  return { type: "text", text: clip(typeof command === "string" ? command : listInput(input)) };
 }
 
 /** Procura uma ação na conversa gravada em disco. */
@@ -87,7 +81,7 @@ export function findTool(messages: SessionMessage[], id: string): ToolDetail | n
     }
     output = toolResults(data.content).find((result) => result.id === id)?.output ?? output;
   }
-  return use ? toolDetail(use, output) : null;
+  return use ? { request: toolRequest(use), output } : null;
 }
 
 /** A resposta de um comando como `/compact`, ou `null` se o conteúdo não for isso. */
@@ -122,27 +116,8 @@ export function toItems(messages: SessionMessage[]): ChatItem[] {
   return items;
 }
 
-/** Ignora acentos e maiúsculas sem mudar o tamanho do texto, para as posições valerem no original. */
-const fold = (text: string) => text.replace(/[^\x00-\x7f]/g, (char) => char.normalize("NFD")[0]!).toLowerCase();
-
-export type Excerpt = { before: string; match: string; after: string };
-
-const oneLine = (text: string) => text.normalize("NFC").replace(/\s+/g, " ").trim();
-
-/** Primeira linha que contém o texto buscado, com o que há em volta. */
-export function findExcerpt(lines: string[], query: string, around = 60): Excerpt | null {
-  const wanted = fold(oneLine(query));
-  if (wanted === "") return null;
-  for (const line of lines) {
-    const text = oneLine(line);
-    const start = fold(text).indexOf(wanted);
-    if (start < 0) continue;
-    const end = start + wanted.length;
-    return {
-      before: (start > around ? "…" : "") + text.slice(Math.max(0, start - around), start),
-      match: text.slice(start, end),
-      after: text.slice(end, end + 2 * around) + (text.length > end + 2 * around ? "…" : ""),
-    };
-  }
-  return null;
+export function cutBefore(messages: SessionMessage[], messageId: string): Cut | null {
+  const index = messages.findIndex(({ uuid }) => uuid === messageId);
+  const [item] = index < 0 ? [] : toItems([messages[index]!]);
+  return item?.type === "user" ? { previous: messages[index - 1]?.uuid ?? null, text: item.text } : null;
 }

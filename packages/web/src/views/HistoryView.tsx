@@ -26,7 +26,7 @@ type Props = {
   revision: number;
   connection: Connection;
   offline: boolean;
-  /** Pedido de aprovação do Claude, se houver. */
+  /** Pedido de aprovação, se houver. */
   approval: ReactNode;
   onAsk: (text: string, fresh: boolean) => Promise<unknown>;
 };

@@ -152,7 +152,7 @@ export function layoutTimeline(commits: HistoryCommit[]): GraphRow[] {
 export const skipsCommits = ({ text, code, authors, types, path, merges }: HistoryFilters) =>
   text.trim() !== "" || code.trim() !== "" || authors.length > 0 || types.length > 0 || path.trim() !== "" || merges !== "all";
 
-/* Pergunta ao Claude */
+/* Pergunta à IA */
 
 export type QuestionScope =
   | { type: "history"; filters: HistoryFilters; branch: string | null }
@@ -174,7 +174,7 @@ function describeFilters({ text, code, authors, types, since, until, path, ref, 
   ].filter(Boolean);
 }
 
-/** Só a referência: o Claude lê os commits pelo git, e assim a mensagem gasta menos tokens. */
+/** Só a referência: a IA lê os commits pelo git, e assim a mensagem gasta menos tokens. */
 export function buildQuestion(question: string, repository: string, scope: QuestionScope): string {
   const lines = [`Repositório: ${repository}`];
   if (scope.type === "commit") {

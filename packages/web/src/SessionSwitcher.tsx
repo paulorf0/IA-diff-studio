@@ -23,7 +23,7 @@ export function SessionSwitcher({ title, sessions, currentId, onChoose, onClose,
   useEffect(() => dialog.current!.showModal(), []);
 
   const wanted = normalize(query.trim());
-  const found = sessions.filter(({ title, repo, branch }) => normalize(`${title} ${repo} ${branch ?? ""}`).includes(wanted));
+  const found = sessions.filter(({ title, agent, repo, branch }) => normalize(`${title} ${agent.name} ${repo} ${branch ?? ""}`).includes(wanted));
   const stopped = found.filter(isStopped);
   const limit = wanted === "" ? MAX_RECENT : stopped.length;
   const groups = [
@@ -57,7 +57,7 @@ export function SessionSwitcher({ title, sessions, currentId, onChoose, onClose,
                     <Icon name={icon} />
                     <span className="session-text">
                       <b>{session.title}</b>
-                      <small>{session.status !== "idle" && `${label}. `}{[session.repo, session.branch].filter(Boolean).join(", ")}</small>
+                      <small>{session.status !== "idle" && `${label}. `}{[session.agent.name, session.repo, session.branch].filter(Boolean).join(", ")}</small>
                     </span>
                     {session.id === currentId ? <small>Aberta aqui</small> : <small>{describeTime(session.updatedAt, now)}</small>}
                   </button>

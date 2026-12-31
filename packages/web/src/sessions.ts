@@ -18,8 +18,6 @@ export const needsYou = ({ status, archived }: SessionInfo) => !archived && (sta
 export const isWorking = ({ status, archived }: SessionInfo) => !archived && status === "working";
 export const isStopped = ({ status, archived }: SessionInfo) => !archived && status === "idle";
 
-export const resumeCommand = (id: string) => `claude --resume ${id}`;
-
 export const countSessions = (count: number) => (count === 1 ? "1 sessão" : `${count} sessões`);
 
 /** Para comparar textos sem diferenciar acentos nem maiúsculas. */

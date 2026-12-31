@@ -29,7 +29,7 @@ export function CommentBox({ draft, onSave, onClose }: Props) {
         />
       </label>
       <div className="actions">
-        <small>Fica guardado até você enviar ao Claude.</small>
+        <small>Fica guardado até você enviar.</small>
         <button className="button" onClick={onClose}>Cancelar <kbd>Esc</kbd></button>
         <button className="button primary" disabled={text.trim() === ""} onClick={save}>Salvar comentário <kbd>Ctrl Enter</kbd></button>
       </div>

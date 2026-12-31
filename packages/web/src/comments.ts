@@ -17,7 +17,7 @@ const versionLabels: Record<DiffTarget, Record<LineSelection["side"], string>> =
 export const describeLines = ({ startLine, endLine }: LineSelection) =>
   startLine === endLine ? `linha ${startLine}` : `linhas ${startLine}–${endLine}`;
 
-/** O Claude procura o arquivo a partir da pasta da sessão, que pode não ser a pasta aberta. */
+/** A IA procura o arquivo a partir da pasta da sessão, que pode não ser a pasta aberta. */
 function pathFrom(sessionRoot: string, repoRoot: string, path: string): string {
   const clean = (dir: string) => dir.replaceAll("\\", "/").replace(/\/$/, "");
   const full = `${clean(repoRoot)}/${path}`;
@@ -27,7 +27,7 @@ function pathFrom(sessionRoot: string, repoRoot: string, path: string): string {
   return isInside ? full.slice(base.length) : full;
 }
 
-/** Só a referência: o Claude lê o arquivo se precisar, e assim a mensagem gasta menos tokens. */
+/** Só a referência: a IA lê o arquivo se precisar, e assim a mensagem gasta menos tokens. */
 export function buildPrompt(comments: Comment[], repoRoot: string, sessionRoot: string): string {
   return comments.map(({ target, path, lines: { side, startLine, endLine }, text }) => {
     const range = startLine === endLine ? startLine : `${startLine}-${endLine}`;

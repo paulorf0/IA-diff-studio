@@ -10,7 +10,7 @@ const usage = `Uso: claude-diff-studio [pasta] [opções]
 
   pasta          repositório git a abrir (padrão: pasta atual)
   --port <n>     porta (padrão: 4000; se ocupada, usa a próxima livre)
-  --no-open      não abre o navegador`;
+  --no-open      não abre o navegador e encerra após a última janela fechar`;
 
 function openBrowser(url: string) {
   const [command, ...args] = process.platform === "win32" ? ["cmd", "/c", "start", "", url]
@@ -47,6 +47,7 @@ async function main() {
     pluginsDir: fromProject("plugins"),
     webDir,
     port,
+    closeAfterDisconnectMs: values.open ? undefined : 5000,
   });
   console.log(`Aberto em ${app.url}\nCtrl+C para encerrar.`);
   if (values.open) openBrowser(app.url);

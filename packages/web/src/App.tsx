@@ -24,11 +24,13 @@ const DiffView = lazy(() => import("./views/DiffView.tsx"));
 const SESSIONS = "sessoes";
 const HISTORY = "historico";
 
+const AGENT_KEY = "studio-agent";
+
 const pluginOf = (id: string) => id.split(".")[0];
 
 export function App({ connection }: { connection: Connection }) {
   const { status, app, chat, sessions } = useSyncExternalStore(connection.subscribe, connection.getSnapshot);
-  /** Texto ainda não enviado de cada sessão. */
+  /** Texto ainda não enviado de cada conversa. */
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   if (!app) {
     return (
@@ -42,11 +44,11 @@ export function App({ connection }: { connection: Connection }) {
   return (
     <Workspace
       key={app.repo.root} app={app} chat={chat} sessions={sessions} offline={status !== "open"} connection={connection}
-      draft={(chat && drafts[chat.sessionId]) ?? ""}
-      onDraft={(text) => chat && setDrafts((all) => ({ ...all, [chat.sessionId]: text }))}
-      onRestored={({ session, text }) => {
-        // O que já estava escrito nessa sessão continua, depois da mensagem devolvida.
-        if (text !== null) setDrafts((all) => ({ ...all, [session]: [text, all[session]].filter(Boolean).join("\n\n") }));
+      draft={(chat && drafts[chat.key]) ?? ""}
+      onDraft={(text) => chat && setDrafts((all) => ({ ...all, [chat.key]: text }))}
+      onRestored={({ chat: key, text }) => {
+        // O que já estava escrito nessa conversa continua, depois da mensagem devolvida.
+        if (text !== null) setDrafts((all) => ({ ...all, [key]: [text, all[key]].filter(Boolean).join("\n\n") }));
         requestAnimationFrame(focusMessage);
       }}
     />
@@ -88,6 +90,15 @@ function Workspace({ app, chat, sessions, offline, connection, draft, onDraft, o
   const branchIcon = branch === null ? "folder" : "branch";
   const comments = useComments(root);
   useEffect(() => rememberRecent({ name, path: root }), [name, root]);
+  // O servidor começa sempre com a mesma IA; se nada foi feito ainda, volta para a última usada aqui.
+  useEffect(() => {
+    const last = localStorage.getItem(AGENT_KEY)?.toLowerCase();
+    if (!last || !chat || chat.items.length > 0 || chat.agent.id === last || !app.agents.some(({ id }) => id === last)) return;
+    connection.request("chat.agent", { agent: last }).catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (chat) localStorage.setItem(AGENT_KEY, chat.agent.id);
+  }, [chat?.agent.id]);
 
   const panels = [...app.panels].sort((a, b) => a.id.localeCompare(b.id));
   const panel = panels.find((item) => item.id === selected) ?? panels[0];
@@ -101,6 +112,7 @@ function Workspace({ app, chat, sessions, offline, connection, draft, onDraft, o
   const working = sessions?.filter(isWorking).length ?? 0;
   const currentSession = sessions?.find(({ id }) => id === chat?.sessionId);
   const title = currentSession?.title ?? "Nova sessão";
+  const agent = chat?.agent.name ?? "assistente";
 
   const report = (request: Promise<unknown>) => {
     setError(null);
@@ -124,19 +136,27 @@ function Workspace({ app, chat, sessions, offline, connection, draft, onDraft, o
     setDiscardShown(discards.length > 1);
   }));
   const run = (id: string) => report(connection.request("command", { id, args: null }));
-  const askClaude = () => {
+  const askAgent = () => {
     setChatOpen(true);
     requestAnimationFrame(focusMessage);
   };
   const showSession = () => {
     // O histórico também tem a conversa ao lado.
     setSelected((now) => (now === HISTORY ? now : null));
-    askClaude();
+    askAgent();
+  };
+  const selectAgent = (id: string) => {
+    report(connection.request("chat.agent", { agent: id }).then(showSession));
+  };
+  const sendToAgent = async (text: string, fresh = false) => {
+    if (fresh) await connection.request("sessions.create", {});
+    return connection.request("chat.send", { text });
   };
   const sendComments = async (list: Comment[], session?: SessionInfo) => {
     const target = session ?? currentSession;
     const text = buildPrompt(list, root, target?.root ?? root);
-    await connection.request("claude.send", session ? { text, session: session.id } : { text });
+    if (session) await connection.request("chat.send", { text, session: session.id });
+    else await sendToAgent(text);
     setSentTo(session && session.id !== chat?.sessionId ? session : null);
   };
   const openSession = (id: string) => {
@@ -151,8 +171,7 @@ function Workspace({ app, chat, sessions, offline, connection, draft, onDraft, o
     report(connection.request("sessions.create", {}).then(showSession));
   };
   const askAboutHistory = async (text: string, fresh: boolean) => {
-    if (fresh) await connection.request("sessions.create", {});
-    await connection.request("claude.send", { text });
+    await sendToAgent(text, fresh);
     setChatOpen(true);
   };
   const showSessions = () => {
@@ -164,9 +183,10 @@ function Workspace({ app, chat, sessions, offline, connection, draft, onDraft, o
     <ApprovalCard
       key={approval.id}
       approval={approval}
+      agent={agent}
       total={chat.approvals.length}
       offline={offline}
-      onAnswer={(allow) => report(connection.request("claude.answer", { approvalId: approval.id, allow }))}
+      onAnswer={(allow) => report(connection.request("chat.answer", { approvalId: approval.id, allow }))}
     />
   );
 
@@ -204,10 +224,10 @@ function Workspace({ app, chat, sessions, offline, connection, draft, onDraft, o
             onToggleComments={() => setCommentsOpen(!commentsOpen)}
             onSendComments={sendComments}
             sessions={sessions ?? []}
-            currentSessionId={chat?.sessionId}
+            currentSessionId={chat?.sessionId} recipient={title}
             commands={commands}
             onCommand={run}
-            onAskClaude={askClaude}
+            onAsk={askAgent}
             onOpenLine={(path, line) => report(connection.request("files.open", { root, path, line }))}
             onCommit={(request) => {
               setDone(null);
@@ -282,8 +302,11 @@ function Workspace({ app, chat, sessions, offline, connection, draft, onDraft, o
         >
           <Icon name="comment" />Comentários <span className="count">{comments.comments.length}</span>
         </button>
+        <select aria-label="Assistente" title="Assistente" value={chat?.agent.id} disabled={offline || !chat} onChange={({ target }) => selectAgent(target.value)}>
+          {app.agents.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+        </select>
         <button className="toggle" aria-pressed={!inSessions && chatOpen} onClick={() => (inSessions ? showSession() : setChatOpen(!chatOpen))}>
-          <Icon name="terminal" />Claude
+          <Icon name="terminal" />Chat
         </button>
       </header>
       {offline && (
@@ -334,11 +357,11 @@ function Workspace({ app, chat, sessions, offline, connection, draft, onDraft, o
       </main>
       {committing && panel && (
         <CommitDialog
-          request={committing} repo={app.repo} revision={panel.revision} connection={connection} offline={offline} sessionTitle={title}
+          request={committing} repo={app.repo} revision={panel.revision} connection={connection} offline={offline} agent={agent} onSend={sendToAgent} sessionTitle={title}
           onClose={() => setCommitting(null)}
           onSent={() => {
             setCommitting(null);
-            askClaude();
+            askAgent();
           }}
           onCommitted={(repository, commitTitle) => {
             setCommitting(null);
@@ -375,22 +398,22 @@ function Workspace({ app, chat, sessions, offline, connection, draft, onDraft, o
           <button onClick={showSessions}>{waiting === 1 ? "1 sessão precisa" : `${waiting} sessões precisam`} de você</button>
         )}
         {!offline && working > (chat?.running && !approval ? 1 : 0) && <span><Icon name="clock" size={14} />{countSessions(working)} trabalhando</span>}
-        {chat && <ClaudeStatus chat={chat} offline={offline} canAnswer={!inSessions} />}
+        {chat && <AgentStatus chat={chat} offline={offline} canAnswer={!inSessions} />}
       </footer>
     </div>
   );
 }
 
-function describeStatus({ running, queue, items }: ChatState, offline: boolean): [IconName, string] {
-  if (offline) return ["offline", "Claude indisponível"];
-  if (running) return ["clock", `Claude trabalhando${queue.length > 0 ? `, ${queue.length} na fila` : ""}`];
-  if (items.at(-1)?.type === "login") return ["warning", "Claude sem login"];
-  return ["check", "Claude pronto"];
+function describeStatus({ agent: { name }, running, queue, items }: ChatState, offline: boolean): [IconName, string] {
+  if (offline) return ["offline", `${name} indisponível`];
+  if (running) return ["clock", `${name} trabalhando${queue.length > 0 ? `, ${queue.length} na fila` : ""}`];
+  if (items.at(-1)?.type === "login") return ["warning", `${name} sem login`];
+  return ["check", `${name} pronto`];
 }
 
-function ClaudeStatus({ chat, offline, canAnswer }: { chat: ChatState; offline: boolean; canAnswer: boolean }) {
+function AgentStatus({ chat, offline, canAnswer }: { chat: ChatState; offline: boolean; canAnswer: boolean }) {
   if (!offline && canAnswer && chat.approvals.length > 0) {
-    return <button className="waiting" onClick={showApproval}><Icon name="shield" size={14} />Claude aguarda sua aprovação</button>;
+    return <button className="waiting" onClick={showApproval}><Icon name="shield" size={14} />{chat.agent.name} aguarda sua aprovação</button>;
   }
   const [icon, text] = describeStatus(chat, offline);
   return <span role="status"><Icon name={icon} size={14} />{text}</span>;

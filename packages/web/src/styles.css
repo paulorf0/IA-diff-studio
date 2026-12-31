@@ -261,7 +261,8 @@ textarea:disabled { background: var(--raised); }
 .comments li > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Pedido de aprovação */
-.approval { flex: none; display: flex; flex-direction: column; max-height: 60%; border: 2px solid var(--accent); background: var(--bg); }
+.approval { flex: none; display: flex; flex-direction: column; max-height: 60%; overflow: auto; border: 2px solid var(--accent); background: var(--bg); }
+.approval-reason { flex: none; margin: 0; padding: 10px 14px 0; font-size: 13px; }
 .approval > header { flex: none; display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 12px; background: var(--accent); color: var(--on-accent); font-size: 13px; }
 .approval > header h2 { flex: 1; font-size: 15px; }
 .approval > .path-name { flex: none; padding: 7px 14px; border-bottom: 1px solid var(--line); }
@@ -353,7 +354,7 @@ textarea:disabled { background: var(--raised); }
 .session-bar { flex: none; display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 12px; border-bottom: 1px solid var(--line); }
 .session-bar .space { color: var(--muted); font-size: 13px; }
 .session-bar input { flex: 1; min-width: 0; height: 30px; padding: 0 10px; border: 1px solid var(--edge); border-radius: 5px; background: var(--bg); }
-.session-bar select { flex: none; height: 30px; padding: 0 4px; border: 1px solid var(--line); border-radius: 5px; background: var(--bg); font-size: 13px; }
+.topbar select, .session-bar select { flex: none; height: 30px; padding: 0 4px; border: 1px solid var(--line); border-radius: 5px; background: var(--bg); font-size: 13px; }
 .session-bar .button { height: 30px; }
 .session-list { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; padding: 4px 8px; }
 .session-list > section { flex: none; }

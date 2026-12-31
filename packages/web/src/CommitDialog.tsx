@@ -31,14 +31,17 @@ type Props = {
   offline: boolean;
   /** Sessão que recebe o pedido. */
   sessionTitle: string;
+  /** Nome da IA dessa sessão. */
+  agent: string;
+  onSend: (text: string) => Promise<unknown>;
   onSent: () => void;
   onCommitted: (repository: string, title: string) => void;
   onClose: () => void;
 };
 
-export function CommitDialog({ request, repo, revision, connection, offline, sessionTitle, onSent, onCommitted, onClose }: Props) {
+export function CommitDialog({ request, repo, revision, connection, offline, sessionTitle, agent, onSend, onSent, onCommitted, onClose }: Props) {
   const { project, paths } = request;
-  const [author, setAuthor] = useState<"claude" | "user">("claude");
+  const [author, setAuthor] = useState<"agent" | "user">("agent");
   const [target, setTarget] = useState(request.target);
   const [title, setTitle] = useState("");
   const [message, setMessage] = useState("");
@@ -72,7 +75,7 @@ export function CommitDialog({ request, repo, revision, connection, offline, ses
       setBusy(false);
     });
   };
-  const send = () => run(connection.request("claude.send", { text: prompt }), onSent);
+  const send = () => run(onSend(prompt), onSent);
   const commit = (event?: FormEvent) => {
     event?.preventDefault();
     if (canCommit) run(connection.request("git.commit", { root, project, target, paths: paths && files.map(({ path }) => path), title, message }), () => onCommitted(name, title.trim()));
@@ -86,17 +89,17 @@ export function CommitDialog({ request, repo, revision, connection, offline, ses
       <div className="commit">
         {branch && <small className="commit-branch"><Icon name="branch" size={14} />{branch}</small>}
         <div className="segmented" role="group" aria-label="Quem escreve o commit">
-          <button type="button" aria-pressed={author === "claude"} disabled={busy} onClick={() => setAuthor("claude")}>Pedir ao Claude</button>
+          <button type="button" aria-pressed={author === "agent"} disabled={busy} onClick={() => setAuthor("agent")}>Pedir ao {agent}</button>
           <button type="button" aria-pressed={author === "user"} disabled={busy} onClick={() => setAuthor("user")}>Escrever eu mesmo</button>
         </div>
-        {author === "claude" ? (
+        {author === "agent" ? (
           <>
             <blockquote className="rewind-message">{prompt}</blockquote>
             <p>Vai para a sessão aberta, <b>{sessionTitle}</b>.</p>
             {problem && <p className="message error" role="alert">{problem}</p>}
             <div className="actions">
               <button className="button" onClick={onClose}>Cancelar</button>
-              <button className="button primary" disabled={busy || offline} onClick={send}>Enviar ao Claude</button>
+              <button className="button primary" disabled={busy || offline} onClick={send}>Enviar ao {agent}</button>
             </div>
           </>
         ) : (

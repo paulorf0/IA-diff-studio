@@ -10,6 +10,7 @@ const countComments = (count: number) => (count === 1 ? "1 comentário" : `${cou
 type Props = {
   comments: Comment[];
   sessions: SessionInfo[];
+  recipient: string;
   currentId: string | undefined;
   offline: boolean;
   open: boolean;
@@ -20,7 +21,7 @@ type Props = {
   onSend: (comments: Comment[], session?: SessionInfo) => Promise<void>;
 };
 
-export function CommentList({ comments, sessions, currentId, offline, open, onToggle, onEdit, onRemove, onSend }: Props) {
+export function CommentList({ comments, sessions, currentId, recipient, offline, open, onToggle, onEdit, onRemove, onSend }: Props) {
   const [checked, setChecked] = useState<string[]>([]);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -40,7 +41,7 @@ export function CommentList({ comments, sessions, currentId, offline, open, onTo
       .then(() => onRemove(list.map(({ id }) => id)), (reason: Error) => setError(reason.message))
       .finally(() => setSending(false));
   };
-  const openTitle = `Enviar para a sessão aberta: ${sessions.find(({ id }) => id === currentId)?.title ?? "Nova sessão"}`;
+  const openTitle = `Enviar para a sessão aberta: ${recipient}`;
   const toggleLabel = open ? "Recolher comentários" : "Mostrar comentários";
 
   return (
@@ -55,7 +56,7 @@ export function CommentList({ comments, sessions, currentId, offline, open, onTo
         {offline && <small>Envio volta com a conexão</small>}
         <span className="space" />
         <button
-          className="button" title="Escolher a sessão que vai receber" aria-haspopup="dialog" disabled={cannotSend}
+          className="button" title="Escolher uma sessão" aria-haspopup="dialog" disabled={cannotSend}
           onClick={() => setChoosing(open && selected.length > 0 ? selected : comments)}
         >
           {open && selected.length > 0 ? `Enviar ${selected.length === 1 ? "selecionado" : "selecionados"} para…` : "Enviar todos para…"}
@@ -84,7 +85,7 @@ export function CommentList({ comments, sessions, currentId, offline, open, onTo
                 <small title={place}>{comment.path.split("/").at(-1)}, {describeLines(comment.lines)}</small>
                 <span title={comment.text}>{comment.text}</span>
                 <button className="link" title={openTitle} disabled={cannotSend} onClick={() => send([comment])}>Enviar</button>
-                <button className="link" title="Escolher a sessão que vai receber" aria-haspopup="dialog" disabled={cannotSend} onClick={() => setChoosing([comment])}>Enviar para…</button>
+                <button className="link" title="Escolher uma sessão" aria-haspopup="dialog" disabled={cannotSend} onClick={() => setChoosing([comment])}>Enviar para…</button>
                 <button className="icon-button" aria-label={`Editar comentário de ${place}`} title="Editar" disabled={sending} onClick={() => onEdit(comment)}>
                   <Icon name="pencil" />
                 </button>

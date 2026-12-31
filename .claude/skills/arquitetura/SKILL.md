@@ -8,7 +8,7 @@ description: Regras de arquitetura e TypeScript do claude-diff-studio. Use ao cr
 ## Quem pode importar quem
 
 - `plugin-api`: nenhum pacote. É o contrato público.
-- `core`: só `plugin-api`. Não conhece git, HTTP nem Claude; recebe serviços prontos.
+- `core`: só `plugin-api`. Não conhece git, HTTP nem IAs; recebe serviços prontos.
 - `server`: `core` e `plugin-api`. Implementa os serviços e liga tudo.
 - `web`: só tipos dos outros pacotes. Fala com o servidor por WebSocket.
 - `plugins/*`: só `plugin-api`.
@@ -24,6 +24,8 @@ O lint cobra essas regras. Se um plugin precisar de algo que a API não oferece,
   2. Mensagem e permissão em `core/src/messages.ts`
   3. Repasse em `core/src/context.ts` e `core/src/host.ts`
   4. Implementação em `server`
+- **IA nova:** implementação de `Agent` em `server/src/agents/`, incluída em `all.ts`. `chat.ts`, `sessions.ts` e `web` não
+  conhecem nenhuma IA pelo nome; o que variar vira campo do contrato.
 - **Tipo de painel:** tipo em `plugin-api/src/panels.ts`, validação em `messages.ts` e desenho em `web`.
 - **Linguagem de plugin:** nova implementação de `Runtime` em `core/src/runtime.ts`.
 
@@ -42,7 +44,7 @@ O lint cobra essas regras. Se um plugin precisar de algo que a API não oferece,
 
 ## Padrões de projeto
 
-- Passe dependências por parâmetro, para poder simular git e Claude nos testes.
+- Passe dependências por parâmetro, para poder simular git e IAs nos testes.
 - Crie uma interface quando houver duas implementações reais, ou uma real e uma de teste.
 - Prefira função a classe; use classe quando houver estado com ciclo de vida.
 - Só extraia uma abstração na terceira repetição.
@@ -51,5 +53,5 @@ O lint cobra essas regras. Se um plugin precisar de algo que a API não oferece,
 ## Testes
 
 - Teste comportamento pela interface pública do pacote.
-- Git é testado com repositórios temporários reais; o Claude, com uma versão simulada.
+- Git é testado com repositórios temporários reais; as IAs, com versões simuladas.
 - Antes de concluir: `npm run typecheck`, `npm run lint` e `npm test`.

@@ -6,9 +6,10 @@ import type { Json } from "@studio/plugin-api";
 import fastifyStatic from "@fastify/static";
 import Fastify from "fastify";
 import { WebSocketServer, type WebSocket } from "ws";
+import type { Agent, Inspector } from "./agents/agent.ts";
+import { createAgents } from "./agents/all.ts";
 import { listBranches } from "./branches.ts";
-import type { ClaudeService, ListModels, Query } from "./claude.ts";
-import { claudeInfo, type ClaudeInfo } from "./claude-info.ts";
+import type { ChatSession } from "./chat.ts";
 import { listFolders } from "./folders.ts";
 import { GitRepo, type Repo } from "./git.ts";
 import { createHistory } from "./history.ts";
@@ -16,7 +17,6 @@ import { requestSchema, WS_PROTOCOL, type AppState, type Request, type Results, 
 import { createRemote } from "./remote.ts";
 import { describeFolder, openFolder } from "./repo-group.ts";
 import { isAuthorizedSocket, isLocalHost } from "./security.ts";
-import type { SessionFiles } from "./session-files.ts";
 import { isInside, Sessions } from "./sessions.ts";
 import { openInVsCode, type OpenEditor } from "./vscode.ts";
 import { watchRepo, type Watcher } from "./watcher.ts";
@@ -27,8 +27,9 @@ export type AppOptions = {
   webDir: string;
   port: number;
   pollMs?: number;
-  /** Para testes: substitui o Claude real. */
-  claude?: { query?: Query; listModels?: ListModels; files?: SessionFiles; info?: ClaudeInfo };
+  closeAfterDisconnectMs?: number | undefined;
+  /** Para testes: substituem as IAs reais. */
+  agents?: Agent[];
   /** Para testes: substitui o VS Code. */
   openEditor?: OpenEditor;
 };
@@ -91,6 +92,7 @@ export async function startApp(options: AppOptions): Promise<App> {
   };
 
   const readState = async ({ repo, host }: Workspace): Promise<AppState> => ({
+    agents: agents.map(({ info }) => info),
     repo: await repo.info(),
     plugins: host.plugins,
     commands: host.commands,
@@ -132,22 +134,22 @@ export async function startApp(options: AppOptions): Promise<App> {
     }, 100);
   };
 
-  const sessions = new Sessions({
-    root: firstRepo.root,
-    apiKey: process.env.ANTHROPIC_API_KEY,
-    ...options.claude,
-    onChat: scheduleChat,
-    onList: scheduleSessions,
-  });
-  const info = options.claude?.info ?? claudeInfo;
+  const agents = options.agents ?? createAgents();
+  const sessions = new Sessions({ root: firstRepo.root, agents, onChat: scheduleChat, onList: scheduleSessions });
+  /** Consulta a IA da sessão aberta. */
+  const inspect = <K extends keyof Inspector>(name: K): NonNullable<Partial<Inspector>[K]> => {
+    const { agent } = sessions.current;
+    const consult = agent.inspect[name];
+    if (!consult) throw new Error(`o ${agent.info.name} não oferece isso`);
+    return consult;
+  };
+  const conversation = () => sessions.current.conversation;
   const history = createHistory();
   const remote = createRemote();
-  const consultOptions = (resume = false) => sessions.current.consultOptions({ resume });
-  const refreshSessions = () => sessions.refresh().catch(reportError);
-  const sessionsTimer = setInterval(() => sockets.clients.size > 0 && void refreshSessions(), SESSIONS_POLL_MS);
+  const sessionsTimer = setInterval(() => sockets.clients.size > 0 && void sessions.refresh(), SESSIONS_POLL_MS);
 
   const createWorkspace = (repo: Repo): Workspace => {
-    const claude = { ask: (question: { prompt: string }) => sessions.forRoot(repo.root).ask(question) };
+    const claude = { ask: (question: { prompt: string }) => sessions.forRoot(repo.root, sessions.agent("claude")).ask(question) };
     const host = new PluginHost({ services: { git: repo, claude } });
     const notifyChanged = () => {
       host.emit("repo:changed", { root: repo.root });
@@ -176,7 +178,7 @@ export async function startApp(options: AppOptions): Promise<App> {
   let current = createWorkspace(firstRepo);
 
   /** As sessões do repositório anterior continuam trabalhando. */
-  async function openRepo(dir: string, create: boolean, session?: ClaudeService): Promise<Results["repo.open"]> {
+  async function openRepo(dir: string, create: boolean, session?: ChatSession): Promise<Results["repo.open"]> {
     if (!path.isAbsolute(dir)) throw new Error("use o caminho completo da pasta");
     if (switching) throw new Error("já há uma troca de repositório em andamento");
     switching = true;
@@ -268,7 +270,12 @@ export async function startApp(options: AppOptions): Promise<App> {
       notifyChanged();
       return null;
     },
-    "claude.send": async ({ text, session }) => {
+    "chat.agent": async ({ agent }) => {
+      if (switching) throw new Error("espere a troca de repositório terminar");
+      sessions.selectAgent(agent);
+      return null;
+    },
+    "chat.send": async ({ text, session }) => {
       if (session !== undefined) {
         await sessions.sendTo(session, text);
         return null;
@@ -277,16 +284,16 @@ export async function startApp(options: AppOptions): Promise<App> {
       await sessions.send(text);
       return null;
     },
-    "claude.answer": async ({ approvalId, allow }) => (sessions.answer(approvalId, allow), null),
-    "claude.configure": async (change) => (sessions.current.configure(change), null),
-    "claude.stop": async () => (sessions.current.stop(), null),
-    "claude.context": () => info.context(consultOptions(true)),
-    "claude.usage": () => info.usage(consultOptions()),
-    "claude.skills": () => info.skills(consultOptions()),
-    "claude.setSkills": ({ names, enabled }) => info.setSkills(consultOptions(), names, enabled),
-    "claude.setClaudeAiSkills": ({ enabled }) => info.setClaudeAiSkills(consultOptions(), enabled),
-    "claude.mcp": () => info.mcp(consultOptions()),
-    "claude.setMcp": ({ name, enabled }) => info.setMcp(consultOptions(), name, enabled),
+    "chat.answer": async ({ approvalId, allow }) => (sessions.answer(approvalId, allow), null),
+    "chat.configure": async (change) => (sessions.current.configure(change), null),
+    "chat.stop": async () => (sessions.current.stop(), null),
+    "chat.context": async () => inspect("context")(conversation()),
+    "chat.usage": async () => inspect("usage")(conversation()),
+    "chat.skills": async () => inspect("skills")(conversation()),
+    "chat.setSkill": async ({ id, enabled }) => inspect("setSkill")(conversation(), id, enabled),
+    "chat.setSkillGroup": async ({ id, enabled }) => inspect("setSkillGroup")(conversation(), id, enabled),
+    "chat.mcp": async () => inspect("mcp")(conversation()),
+    "chat.setMcp": async ({ name, enabled }) => inspect("setMcp")(conversation(), name, enabled),
     "sessions.create": async () => {
       if (switching) throw new Error("espere a troca de repositório terminar");
       sessions.create();
@@ -326,13 +333,31 @@ export async function startApp(options: AppOptions): Promise<App> {
     }
   }
 
+  let disconnectTimer: NodeJS.Timeout | undefined;
+  let pendingRequests = 0;
+  const scheduleClose = () => {
+    if (options.closeAfterDisconnectMs === undefined || sockets.clients.size > 0) return;
+    disconnectTimer = setTimeout(() => {
+      if (pendingRequests || sessions.busy) {
+        scheduleClose();
+        return;
+      }
+      void close().catch(reportError);
+    }, options.closeAfterDisconnectMs);
+  };
+
   sockets.on("connection", (client) => {
+    clearTimeout(disconnectTimer);
+    client.once("close", scheduleClose);
     client.on("error", reportError);
-    client.on("message", (data) => void handleMessage(client, String(data)));
+    client.on("message", (data) => {
+      pendingRequests++;
+      void handleMessage(client, String(data)).finally(() => { pendingRequests--; });
+    });
     send(client, { type: "chat", chat: sessions.current.state });
     send(client, { type: "sessions", sessions: sessions.list });
     void sessions.current.loadModels();
-    void refreshSessions();
+    void sessions.refresh();
     readState(current).then((state) => send(client, { type: "state", state }), reportError);
   });
 
@@ -345,20 +370,22 @@ export async function startApp(options: AppOptions): Promise<App> {
   }
   void current.host.loadAll(options.pluginsDir).catch(reportError);
 
-  return {
-    url: `http://127.0.0.1:${port}/#token=${token}`,
-    port,
-    token,
-    async close() {
-      clearInterval(sessionsTimer);
-      sessions.stopAll();
-      clearTimeout(scheduledSessions);
-      clearTimeout(scheduledChat);
-      clearTimeout(scheduled);
-      for (const client of sockets.clients) client.terminate();
-      await Promise.all([closeWorkspace(current), server.close()]);
-    },
-  };
+  let closing: Promise<void> | undefined;
+  function close() {
+    if (closing) return closing;
+    clearTimeout(disconnectTimer);
+    clearInterval(sessionsTimer);
+    sessions.stopAll();
+    clearTimeout(scheduledSessions);
+    clearTimeout(scheduledChat);
+    clearTimeout(scheduled);
+    for (const client of sockets.clients) client.terminate();
+    closing = Promise.all([closeWorkspace(current), server.close(), ...agents.map((agent) => agent.close?.())])
+      .then(() => undefined);
+    return closing;
+  }
+
+  return { url: `http://127.0.0.1:${port}/#token=${token}`, port, token, close };
 }
 
 function reportError(error: unknown) {

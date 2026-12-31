@@ -10,7 +10,7 @@ type Props = {
   revision: number;
   connection: Connection;
   offline: boolean;
-  /** Há uma sessão do Claude trabalhando. */
+  /** Há uma sessão trabalhando. */
   working: boolean;
   onSwitched: (repository: string, branch: string) => void;
   onClose: () => void;
@@ -106,7 +106,7 @@ export function BranchDialog({ repo, revision, connection, offline, working, onS
           ))}
         </div>
         <footer>
-          <small>{working ? "O Claude está trabalhando: a troca muda os arquivos que ele está usando." : "As mudanças sem commit vão junto."}</small>
+          <small>{working ? "Há uma sessão trabalhando: a troca muda os arquivos que ela está usando." : "As mudanças sem commit vão junto."}</small>
         </footer>
       </div>
     </dialog>

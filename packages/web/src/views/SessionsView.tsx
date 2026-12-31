@@ -5,7 +5,7 @@ import { Icon, type IconName } from "../Icon.tsx";
 import { Resizer } from "../Resizer.tsx";
 import { RemoveDialog, TagDialog } from "../SessionDialogs.tsx";
 import {
-  countSessions, describeTime, groupSessions, isStopped, isWorking, needsYou, resumeCommand, statusLabels, useNow,
+  countSessions, describeTime, groupSessions, isStopped, isWorking, needsYou, statusLabels, useNow,
   type Order, type SessionGroup,
 } from "../sessions.ts";
 import { SessionDetail } from "./SessionDetail.tsx";
@@ -46,6 +46,7 @@ export function SessionsView({ sessions, connection, offline, opening, report, o
   const [situation, setSituation] = useState<Situation>("all");
   const [chosenRepo, setRepo] = useState<string | null>(null);
   const [chosenTag, setTag] = useState<string | null>(null);
+  const [chosenAgent, setAgent] = useState<string | null>(null);
   const [order, setOrder] = useState<Order>("recent");
   const [query, setQuery] = useState("");
   const [alsoArchived, setAlsoArchived] = useState(false);
@@ -81,17 +82,20 @@ export function SessionsView({ sessions, connection, offline, opening, report, o
     situations.find((item) => item.id === id)!.has(session) || (id === "all" && searching && alsoArchived);
   const inRepo = ({ root }: SessionInfo, repo: string | null) => repo === null || (root ?? "") === repo;
   const hasTag = (session: SessionInfo, tag: string | null) => tag === null || session.tag === tag;
+  const isOf = (session: SessionInfo, agent: string | null) => agent === null || session.agent.id === agent;
 
   const repo = sessions.some((session) => inRepo(session, chosenRepo)) ? chosenRepo : null;
   const tag = sessions.some((session) => hasTag(session, chosenTag)) ? chosenTag : null;
+  const agent = sessions.some((session) => isOf(session, chosenAgent)) ? chosenAgent : null;
+  const agents = [...new Map(sessions.map((session) => [session.agent.id, session.agent.name]))];
   // O filtro escolhido fica na lateral mesmo vazio, para não valer sem aparecer.
   const repos = [...Map.groupBy(sessions.filter((item) => inSituation(item, "all") || (repo !== null && inRepo(item, repo))), ({ root }) => root ?? "")];
   const tags = [...new Set(sessions.filter((item) => inRepo(item, repo) || item.tag === tag).flatMap((item) => item.tag ?? []))];
-  const filtered = sessions.filter((item) => inSituation(item, situation) && inRepo(item, repo) && hasTag(item, tag));
+  const filtered = sessions.filter((item) => inSituation(item, situation) && inRepo(item, repo) && hasTag(item, tag) && isOf(item, agent));
   /** Quantas sessões aparecem ao trocar um dos filtros, mantendo os outros. */
-  const countWith = (change: { situation?: Situation; repo?: string | null; tag?: string | null }) => {
-    const wanted = { situation, repo, tag, ...change };
-    return sessions.filter((item) => inSituation(item, wanted.situation) && inRepo(item, wanted.repo) && hasTag(item, wanted.tag) && isFound(item)).length;
+  const countWith = (change: { situation?: Situation; repo?: string | null; tag?: string | null; agent?: string | null }) => {
+    const wanted = { situation, repo, tag, agent, ...change };
+    return sessions.filter((item) => inSituation(item, wanted.situation) && inRepo(item, wanted.repo) && hasTag(item, wanted.tag) && isOf(item, wanted.agent) && isFound(item)).length;
   };
 
   const groups: SessionGroup[] = searching
@@ -139,7 +143,7 @@ export function SessionsView({ sessions, connection, offline, opening, report, o
     closeDialog();
     report(connection.request("sessions.tag", { sessions: ids, tag: value }).then(() => setMarked(null)));
   };
-  const copyResume = (id: string) => void navigator.clipboard.writeText(resumeCommand(id)).catch(() => {});
+  const copyResume = (command: string) => void navigator.clipboard.writeText(command).catch(() => {});
 
   const openMenu = (event: MouseEvent, id: string) => {
     event.preventDefault();
@@ -150,12 +154,12 @@ export function SessionsView({ sessions, connection, offline, opening, report, o
     const { clientX: x, clientY: y } = event;
     setMenu({ id, x: x || box.left, y: y || box.bottom });
   };
-  const menuItems = ({ id, archived, status }: SessionInfo): MenuItem[] => [
+  const menuItems = ({ id, agent, archived, status, resumeCommand, canTag }: SessionInfo): MenuItem[] => [
     { icon: "comment", label: status === "idle" ? "Continuar" : "Abrir", onSelect: () => onOpen(id) },
-    { icon: "terminal", label: "Copiar claude --resume", onSelect: () => copyResume(id) },
+    { icon: "terminal", label: "Copiar comando do terminal", onSelect: () => copyResume(resumeCommand) },
     "separator",
     { icon: "pencil", label: "Renomear", onSelect: () => setRenaming(id) },
-    { icon: "tag", label: "Etiquetar", onSelect: () => setDialog({ type: "tag", ids: [id] }) },
+    { icon: "tag", label: "Etiquetar", blocked: canTag ? undefined : `O ${agent.name} não guarda etiquetas`, onSelect: () => setDialog({ type: "tag", ids: [id] }) },
     { icon: "copy", label: "Duplicar", onSelect: () => duplicate(id) },
     "separator",
     { icon: "archive", label: archived ? "Desarquivar" : "Arquivar", onSelect: () => archive([id], !archived) },
@@ -174,7 +178,7 @@ export function SessionsView({ sessions, connection, offline, opening, report, o
       return (
         <div className="empty-state">
           <Icon name="comment" size={24} /><h2>Nenhuma sessão ainda</h2>
-          <p>As conversas com o Claude neste computador aparecem aqui, inclusive as abertas no terminal.</p>
+          <p>As conversas com as IAs neste computador aparecem aqui, inclusive as abertas no terminal.</p>
           <button className="button primary" disabled={offline} onClick={onCreate}><Icon name="plus" />Nova sessão</button>
         </div>
       );
@@ -184,8 +188,11 @@ export function SessionsView({ sessions, connection, offline, opening, report, o
       return (
         <div className="empty-state">
           <Icon name={situation === "archived" ? "archive" : "comment"} size={24} />
-          <h2>{situation === "archived" && repo === null && tag === null ? "Nenhuma sessão arquivada" : "Nenhuma sessão com esses filtros"}</h2>
-          <button className="button" onClick={() => showRepo(null)}>Ver todas as sessões</button>
+          <h2>{situation === "archived" && repo === null && tag === null && agent === null ? "Nenhuma sessão arquivada" : "Nenhuma sessão com esses filtros"}</h2>
+          <button className="button" onClick={() => {
+            setAgent(null);
+            showRepo(null);
+          }}>Ver todas as sessões</button>
         </div>
       );
     }
@@ -206,6 +213,7 @@ export function SessionsView({ sessions, connection, offline, opening, report, o
 
   const target = menu && sessions.find(({ id }) => id === menu.id);
   const markedIds = markedSessions.map(({ id }) => id);
+  const untaggable = markedSessions.find(({ canTag }) => !canTag);
   const archiving = situation !== "archived";
   const archiveLabel = archiving ? "Arquivar" : "Desarquivar";
 
@@ -221,6 +229,9 @@ export function SessionsView({ sessions, connection, offline, opening, report, o
               setSituation(id);
               setMarked(null);
             }))}
+          {agents.length > 1 && <h2>Assistentes</h2>}
+          {agents.length > 1 && agents.map(([id, name]) =>
+            filterButton(`agent:${id}`, "terminal", name, countWith({ agent: id }), agent === id, () => setAgent(agent === id ? null : id)))}
           <h2>Repositórios</h2>
           {filterButton("", "folder", "Todos", countRepo(null), repo === null, () => showRepo(null))}
           {repos.map(([root, items]) => filterButton(`repo:${root}`, "folder", items[0]!.repo, countRepo(root), repo === root, () => showRepo(root), root))}
@@ -233,7 +244,7 @@ export function SessionsView({ sessions, connection, offline, opening, report, o
         {marked ? (
           <div className="session-bar">
             <b>{markedSessions.length} {markedSessions.length === 1 ? "selecionada" : "selecionadas"}</b><span className="space">de {visible.length}</span>
-            <button className="button" disabled={offline || markedIds.length === 0} onClick={() => setDialog({ type: "tag", ids: markedIds })}><Icon name="tag" />Etiquetar</button>
+            <button className="button" disabled={offline || markedIds.length === 0 || untaggable !== undefined} title={untaggable && `O ${untaggable.agent.name} não guarda etiquetas`} onClick={() => setDialog({ type: "tag", ids: markedIds })}><Icon name="tag" />Etiquetar</button>
             <button className="button" disabled={offline || markedIds.length === 0} onClick={() => archive(markedIds, archiving)}><Icon name="archive" />{archiveLabel}</button>
             <button className="button" disabled={offline || markedIds.length === 0} onClick={() => setDialog({ type: "remove", ids: markedIds })}><Icon name="trash" />Remover</button>
             <button className="link" onClick={() => setMarked(null)}>Cancelar</button>
@@ -346,7 +357,7 @@ export function SessionsView({ sessions, connection, offline, opening, report, o
 const Match = ({ before, match, after }: SearchHit) => <>{before}<mark>{match}</mark>{after}</>;
 
 function SessionRow({ session, hit, time }: { session: SessionInfo; hit: SearchHit | undefined; time: string }) {
-  const { title, status, detail, repo, branch, tag, archived } = session;
+  const { title, agent, status, detail, repo, branch, tag, archived } = session;
   const { icon, label } = archived ? { icon: "archive" as const, label: "Arquivada" } : statusLabels[status];
   return (
     <>
@@ -361,7 +372,7 @@ function SessionRow({ session, hit, time }: { session: SessionInfo; hit: SearchH
           {hit?.field === "text" ? <>“<Match {...hit} />”</> : detail}
         </small>
       </span>
-      <span className="session-place"><span>{repo}</span><small>{hit?.field === "branch" ? <Match {...hit} /> : branch}</small></span>
+      <span className="session-place"><span>{repo}</span><small>{agent.name}{hit?.field === "branch" ? <>, <Match {...hit} /></> : branch && `, ${branch}`}</small></span>
       <small className="session-time">{time}</small>
     </>
   );

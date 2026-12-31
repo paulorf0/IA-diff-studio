@@ -1,6 +1,6 @@
 # claude-diff-studio
 
-App local que mostra no navegador o diff ao vivo de um repositório git, com chat do Claude e plugins.
+App local que mostra no navegador o diff ao vivo de um repositório git, com chat de IAs (Claude, Codex) e plugins.
 Monorepo npm em TypeScript (ESM), Node >= 24. O Node executa o `.ts` direto; só `web` tem build.
 
 Para criar ou alterar um plugin, siga a skill `criar-plugin` (`.claude/skills/criar-plugin/SKILL.md`).
@@ -15,7 +15,7 @@ ou alterar serviço, painel ou a API.
 - `npm start -- <repo> [--port n] [--no-open]`: sem recarga automática
 - **Reiniciar o app é parte da tarefa:** se a mudança precisar disso (servidor, core ou plugins), faça sem esperar o usuário pedir.
   Encerre só o `cli.ts` que estiver rodando e inicie de novo em segundo plano, com a mesma pasta e porta. Se só `web` mudou,
-  basta o build e recarregar a página. Se houver sessão do Claude trabalhando nele, avise antes, porque reiniciar a interrompe
+  basta o build e recarregar a página. Se houver sessão de uma IA trabalhando nele, avise antes, porque reiniciar a interrompe
 - Se `node` não for encontrado no Windows, ele está em `C:\Program Files\nodejs`
 
 ## Onde está cada coisa
@@ -30,10 +30,14 @@ ou alterar serviço, painel ou a API.
 | HTTP, WebSocket, ligação dos serviços e troca de repositório | `packages/server/src/app.ts` |
 | Navegação pelas pastas do computador | `packages/server/src/folders.ts` |
 | Mensagens navegador ↔ servidor, `AppState`, `ChatState` | `packages/server/src/protocol.ts` |
-| Uma sessão do Claude: chat, aprovações, modelos e login (Agent SDK) | `packages/server/src/claude.ts` |
-| Contexto, uso, skills e MCP: consulta e liga/desliga | `packages/server/src/claude-info.ts`; a tela em `packages/web/src/ClaudeInfoDialog.tsx` |
-| Todas as sessões: lista, troca, busca e arrumação | `packages/server/src/sessions.ts`; o acesso ao disco em `session-files.ts` |
-| Conversa gravada em disco → itens do chat, trecho da busca | `packages/server/src/transcript.ts` |
+| Contrato de uma IA: eventos da conversa, sessões gravadas e consultas | `packages/server/src/agents/agent.ts`; a lista das IAs em `all.ts` |
+| Claude, pelo Agent SDK | `packages/server/src/agents/claude/`: `claude.ts`, `info.ts` (contexto, uso, skills, MCP), `sessions.ts` e `transcript.ts` (disco) |
+| Codex, pelo `codex app-server` | `packages/server/src/agents/codex/`: `codex.ts`, `app-server.ts` (processo e JSON-RPC), `items.ts` (ações e diffs), `info.ts` e `sessions.ts` |
+| Uma sessão de qualquer IA: fila, aprovações, opções e itens | `packages/server/src/chat.ts` |
+| Chat e opções (acesso, modelo, esforço, modo), iguais para toda IA | `packages/web/src/{Chat,AgentOptions}.tsx` |
+| Tela de contexto, uso, skills e MCP | `packages/web/src/AgentInfoDialog.tsx` |
+| Todas as sessões: lista, troca, busca e arrumação | `packages/server/src/sessions.ts` |
+| Trecho da busca nas conversas | `packages/server/src/excerpt.ts` |
 | Leitura do diff e dos arquivos do projeto, e recusa de mudanças | `packages/server/src/git.ts` |
 | Histórico de commits: leitura, filtros e contagens | `packages/server/src/history.ts` |
 | Fetch, pull e push da branch atual | `packages/server/src/remote.ts`; a barra em `packages/web/src/views/HistorySync.tsx` e a escolha dos commits em `PushDialog.tsx` |
@@ -56,20 +60,20 @@ ou alterar serviço, painel ou a API.
 | Todos os arquivos: árvore, filtro e editor | `packages/web/src/views/{FileTree,CodeEditor}.tsx`, `packages/web/src/tree.ts` |
 | Opções e funções comuns aos dois editores | `packages/web/src/editor.ts` |
 | Troca de repositório: painel e lista de recentes | `packages/web/src/{RepoPicker.tsx,recents.ts}` |
-| Voltar a conversa ou o código para antes de uma mensagem: diálogo | `packages/web/src/RewindDialog.tsx`; no servidor, `rewind` em `claude.ts` e `sessions.ts` |
-| Comitar: diálogo com o pedido ao Claude ou título e mensagem | `packages/web/src/CommitDialog.tsx`; no servidor, `commit` em `git.ts` e `repo-group.ts` |
+| Voltar a conversa ou o código para antes de uma mensagem: diálogo | `packages/web/src/RewindDialog.tsx`; no servidor, `rewind` em `chat.ts` e `sessions.ts` |
+| Comitar: diálogo com o pedido à IA ou título e mensagem | `packages/web/src/CommitDialog.tsx`; no servidor, `commit` em `git.ts` e `repo-group.ts` |
 | Separação da lista de arquivos por projeto ou pasta | `packages/web/src/groups.ts` |
-| Ação do Claude na conversa, expansível | `packages/web/src/ToolCard.tsx`; no servidor, `toolDetail` e `findTool` em `transcript.ts` |
-| Pedido de aprovação do Claude | `packages/web/src/ApprovalCard.tsx` |
+| Ação da IA na conversa, expansível | `packages/web/src/ToolCard.tsx`; no servidor, `toolDetail` em `chat.ts` |
+| Pedido de aprovação | `packages/web/src/ApprovalCard.tsx` |
 | Aba Sessões: filtros, lista e seleção | `packages/web/src/views/SessionsView.tsx`; o painel da direita em `SessionDetail.tsx` |
-| Aba Histórico: projeto, filtros, gráfico, lista e pergunta ao Claude | `packages/web/src/views/{HistoryView,HistoryFilters,HistoryChart,CommitList,HistoryAsk}.tsx` |
+| Aba Histórico: projeto, filtros, gráfico, lista e pergunta à IA | `packages/web/src/views/{HistoryView,HistoryFilters,HistoryChart,CommitList,HistoryAsk}.tsx` |
 | Commit escolhido e o diff de um arquivo dele | `packages/web/src/views/{CommitDetail,CommitFile}.tsx` |
 | Colunas das branches, barras por período e texto da pergunta | `packages/web/src/history.ts` |
 | Lista para escolher uma sessão: trocar ou receber comentários | `packages/web/src/SessionSwitcher.tsx` |
 | Grupos, horários e situações das sessões | `packages/web/src/sessions.ts` |
 | Cores e layout (só tema escuro) | `packages/web/src/styles.css`; as do editor em `monaco.ts` |
 | Alça para redimensionar painéis (limites no CSS de cada um) | `packages/web/src/Resizer.tsx` |
-| Comentários do diff: armazenamento e texto enviado ao Claude | `packages/web/src/comments.ts` |
+| Comentários do diff: armazenamento e texto enviado à IA | `packages/web/src/comments.ts` |
 | Comentários do diff: rascunho, formulário e lista | `packages/web/src/views/{useDraft,CommentBox,CommentList}.tsx` |
 | Recursos e linguagens do Monaco | `packages/web/src/monaco.ts` |
 
@@ -82,18 +86,21 @@ ou alterar serviço, painel ou a API.
   de fora, e `Repo.read` recusa caminhos que não estejam na lista.
 - **Histórico:** `history.list` é pedido a cada `revision`. O git filtra código, caminho, branch e merges; texto, autor, tipo e data são
   filtrados em `history.ts` sobre a última leitura, que fica guardada até mudar um commit ou uma branch. Lê no máximo 50 mil commits.
-- **Chat:** `claude.send` entra na fila do `ClaudeService` da sessão aberta; cada mudança reenvia o `ChatState` inteiro.
-- **Ações do Claude:** o `ChatState` leva só o resumo e a situação de cada uma; o pedido e o resultado vêm por `sessions.tool`, ao expandir.
-- **Comandos (`/context`, `/usage`, `/compact`…):** vão como mensagem e o Claude Code responde. São tratados aqui só `/clear`, em
-  `Sessions.send`, que abre outra sessão, e `/model` e `/effort`, em `ClaudeService.send`, que mudam as opções da conversa.
-- **Contexto, uso, skills e MCP:** `claude-info.ts` abre um Claude Code sem mensagem, que não consome uso, e lê os dados dele. Skills são
+- **Chat:** `chat.send` entra na fila do `ChatSession` da sessão aberta, que lê os eventos de `Agent.run`; cada mudança reenvia o
+  `ChatState` inteiro. O front só exibe: nome, acessos, modelos e textos vêm prontos do servidor.
+- **Troca de IA:** `chat.agent` abre a última conversa dela no repositório. A lista de sessões junta todas as IAs.
+- **Ações da IA:** o `ChatState` leva só o resumo e a situação de cada uma; o pedido e o resultado vêm por `sessions.tool`, ao expandir.
+- **Comandos (`/context`, `/usage`, `/compact`…):** vão como mensagem e a IA responde. São tratados aqui só `/clear`, em
+  `Sessions.send`, que abre outra sessão, e `/model` e `/effort`, em `ChatSession.send`, que mudam as opções da conversa.
+- **Contexto, uso, skills e MCP:** o servidor monta os textos e a tela só mostra. No Claude, `info.ts` abre um Claude Code sem mensagem, que não consome uso. Skills são
   ligadas em `~/.claude/settings.json` (todos os projetos); MCP, pelo próprio Claude Code, só para a pasta da sessão.
-- **Sessões:** a lista junta o que o Claude Code grava no computador, relido a cada 10 s, com as sessões usadas aqui, que têm
-  um `ClaudeService` cada e continuam trabalhando quando outra é aberta. Sessão aberta em outro programa aparece como parada.
+- **Sessões:** a lista junta o que cada IA grava no computador, relido a cada 10 s, com as sessões usadas aqui, que têm
+  um `ChatSession` cada e continuam trabalhando quando outra é aberta. Sessão aberta em outro programa aparece como parada.
 - **Abrir sessão:** `sessions.open` carrega a conversa do disco e, se a pasta dela estiver fora da aberta, troca de repositório.
-- **Voltar e fork:** cada mensagem do usuário tem o `id` gravado pelo Claude Code. `sessions.rewind` restaura os arquivos pelo
+- **Voltar e fork:** cada mensagem do usuário tem o `id` gravado pela IA. No Claude, `sessions.rewind` restaura os arquivos pelo
   `rewindFiles` do SDK e corta a conversa, que só muda no disco na próxima mensagem (`resumeSessionAt`). Voltar à primeira mensagem
   começa outra sessão. `sessions.fork` copia a conversa e abre a cópia, que não consegue voltar o código das mensagens copiadas.
+  O Codex volta só a conversa (`thread/revert`) e não exclui uma conversa que tenha fork.
 - **Troca de repositório:** `repo.open` encerra o `Workspace` atual em `app.ts`, carrega os plugins no novo e só então envia o
   `state`. As sessões continuam, e cada repositório lembra a última aberta nele; os recentes ficam no `localStorage`.
 - **Pasta sem git:** `repo.open` responde `needsGit`; só com `create`, após o usuário confirmar, `GitRepo.create` cria o
@@ -102,15 +109,18 @@ ou alterar serviço, painel ou a API.
   Desfazer é negado se um dos arquivos mudou depois. Os ids valem até trocar de repositório ou reiniciar; as cópias ficam no disco.
 - **Commit só de alguns arquivos:** é montado em um stage temporário (`GIT_INDEX_FILE`), e o resto do stage verdadeiro não muda.
 - **Revisados:** a marca fica no `localStorage` com a assinatura do diff do arquivo, conferida a cada `revision`; se mudar, deixa de valer.
-- **Comentários:** ficam no `sessionStorage` da aba até o envio; os escolhidos (um, alguns ou todos) saem em um só `claude.send`.
+- **Comentários:** ficam no `sessionStorage` da aba até o envio; os escolhidos (um, alguns ou todos) saem em um só `chat.send`.
   Vão para a sessão aberta ou, por "Enviar para…", para outra, que recebe sem ser aberta. O caminho do arquivo segue a pasta dela.
-- **Modo de aprovação:** `ask` ou `auto` (`permissionMode` do SDK), por sessão; as novas herdam o da aberta. É a única opção que
-  vale no meio de uma resposta.
+- **Modo de aprovação:** `ask` ou `auto` (no Claude, `permissionMode`; no Codex, `approvalPolicy`), por sessão; as novas herdam o da aberta. É a única opção que
+  vale no meio de uma resposta, e só nas IAs com `liveMode`.
 
 ## Receitas
 
 - **Novo pedido do navegador:** `requestSchema` e `Results` em `protocol.ts`, `handlers` em `app.ts`,
   chamada com `connection.request(...)`.
+- **Nova IA:** pasta em `packages/server/src/agents/` que implementa `Agent`, incluída em `all.ts`. Pode falar com SDK, processo ou
+  HTTP, desde que emita os `AgentEvent`. O que ela não oferecer fica de fora de `inspect`, e a tela avisa. O front não muda:
+  se precisar de um `if` com o nome da IA nele, falta um campo no contrato.
 - **Nova permissão:** tipo em `plugin-api/src/manifest.ts`, schema em `core/src/manifest.ts` e
   `requiredPermission` em `core/src/messages.ts`.
 - **Novo evento:** `EventMap` em `plugin-api/src/plugin.ts`, enum de `events.on` em `messages.ts` e `host.emit` no servidor.
@@ -120,7 +130,9 @@ ou alterar serviço, painel ou a API.
 - Ids de comandos e painéis são locais no plugin e viram `plugin.id` no app; `App.tsx` usa o prefixo para
   mostrar só os comandos do plugin do painel aberto.
 - `web` importa só tipos do servidor; por isso `WS_PROTOCOL` é repetido em `connection.ts`.
-- `ANTHROPIC_API_KEY` só vai para o SDK no modo `api`; no modo assinatura é removida do ambiente, para não gerar cobrança.
+- `ANTHROPIC_API_KEY` e `OPENAI_API_KEY` só são usadas no acesso `api`; na assinatura saem do ambiente, para não gerar cobrança.
+- Cada acesso do Codex tem o seu processo; o da API guarda a chave só na memória, sem mexer no `codex login`.
 - Conteúdo de arquivo sai com `\n`, mesmo que o original use CRLF, e tem limite de 2 MB.
-- Os testes não chamam o Claude real nem leem as conversas do computador: use `query`, `listModels`, `files` e `info` simulados.
+- Os testes não chamam IA real nem leem as conversas do computador: use `agents` em `startApp`, `query`, `listModels`, `files` e `info`
+  no Claude, e `connect` no Codex.
 - Textos da interface, erros, comentários e nomes de testes em português.
