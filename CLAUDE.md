@@ -3,8 +3,9 @@
 App local que mostra no navegador o diff ao vivo de um repositório git, com chat do Claude e plugins.
 Monorepo npm em TypeScript (ESM), Node >= 24. O Node executa o `.ts` direto; só `web` tem build.
 
+Para criar ou alterar um plugin, siga a skill `criar-plugin` (`.claude/skills/criar-plugin/SKILL.md`).
 Regras de camadas, de TypeScript e onde colocar cada mudança: skill `arquitetura`. Leia antes de criar
-ou alterar plugin, serviço, painel ou a API.
+ou alterar serviço, painel ou a API.
 
 ## Comandos
 
