@@ -1,12 +1,6 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef } from "react";
+import { editorOptions, markLines, updateText, watchLineNumbers, type Inset, type LineMark, type LineSelection } from "../editor.ts";
 import { monaco } from "../monaco.ts";
-
-export type LineSelection = { side: "original" | "modified"; startLine: number; endLine: number; code: string };
-
-export type LineMark = { lines: LineSelection; text: string };
-
-/** Conteúdo encaixado logo abaixo de uma linha, na largura dos dois lados. */
-export type Inset = { lines: LineSelection; content: ReactNode };
 
 type Props = {
   path: string;
@@ -20,35 +14,6 @@ type Props = {
   /** Uma coluna só, com as linhas removidas acima das adicionadas. */
   unified?: boolean;
 };
-
-function watchLineNumbers(
-  editor: monaco.editor.ICodeEditor,
-  side: LineSelection["side"],
-  onSelect: (selection: LineSelection) => void,
-) {
-  editor.onMouseUp(({ target }) => {
-    const selection = editor.getSelection();
-    const model = editor.getModel();
-    if (target.type !== monaco.editor.MouseTargetType.GUTTER_LINE_NUMBERS || !selection || !model) return;
-    const { startLineNumber: startLine, endLineNumber, endColumn } = selection;
-    // O Monaco seleciona até o começo da linha seguinte.
-    const endLine = endColumn === 1 && endLineNumber > startLine ? endLineNumber - 1 : endLineNumber;
-    const range = new monaco.Range(startLine, 1, endLine, model.getLineMaxColumn(endLine));
-    onSelect({ side, startLine, endLine, code: model.getValueInRange(range) });
-  });
-}
-
-/** Se o código já mudou, não destaca: a linha não seria mais a comentada. */
-function markLines(editor: monaco.editor.ICodeEditor, side: LineSelection["side"], marks: LineMark[]) {
-  const model = editor.getModel();
-  const decorations = marks.flatMap(({ lines, text }) => {
-    if (!model || lines.side !== side || lines.endLine > model.getLineCount()) return [];
-    const range = new monaco.Range(lines.startLine, 1, lines.endLine, model.getLineMaxColumn(lines.endLine));
-    if (model.getValueInRange(range) !== lines.code) return [];
-    return [{ range, options: { isWholeLine: true, lineNumberClassName: "commented-number", hoverMessage: { value: text } } }];
-  });
-  return editor.createDecorationsCollection(decorations);
-}
 
 /** Última linha que começa na mesma altura que `top` ou acima dela. */
 function lineAtTop(editor: monaco.editor.ICodeEditor, top: number): number {
@@ -129,19 +94,6 @@ function placeInset(diffEditor: monaco.editor.IStandaloneDiffEditor, box: HTMLEl
   };
 }
 
-/** Troca só o trecho diferente; trocar tudo perderia a rolagem e os trechos recolhidos. */
-function updateText(model: monaco.editor.ITextModel, text: string) {
-  const current = model.getValue();
-  if (current === text) return;
-  const limit = Math.min(current.length, text.length);
-  let start = 0;
-  while (start < limit && current[start] === text[start]) start++;
-  let end = 0;
-  while (end < limit - start && current[current.length - 1 - end] === text[text.length - 1 - end]) end++;
-  const range = monaco.Range.fromPositions(model.getPositionAt(start), model.getPositionAt(current.length - end));
-  model.applyEdits([{ range, text: text.slice(start, text.length - end) }]);
-}
-
 export default function DiffEditor({ path, original, modified, onSelectLines, marks, inset, unified = false }: Props) {
   const insetBox = useRef<HTMLDivElement>(null);
   const container = useRef<HTMLDivElement>(null);
@@ -154,21 +106,13 @@ export default function DiffEditor({ path, original, modified, onSelectLines, ma
 
   useEffect(() => {
     const instance = monaco.editor.createDiffEditor(container.current!, {
-      automaticLayout: true,
-      readOnly: true,
-      minimap: { enabled: false },
-      scrollBeyondLastLine: false,
+      ...editorOptions,
       hideUnchangedRegions: { enabled: true },
       renderSideBySide: !unified,
       renderSideBySideInlineBreakpoint: 600,
       enableSplitViewResizing: false,
-      fontFamily: "Consolas, 'SF Mono', Menlo, monospace",
-      fontSize: 13,
-      lineHeight: 20,
-      renderLineHighlight: "none",
       // Com a barra horizontal em um lado só, os dois teriam alturas diferentes e o Monaco desalinharia os números.
       scrollbar: { ignoreHorizontalScrollbarInContentHeight: true },
-      padding: { bottom: 12 },
     });
     editor.current = instance;
     watchLineNumbers(instance.getOriginalEditor(), "original", (lines) => selectLines.current?.(lines));

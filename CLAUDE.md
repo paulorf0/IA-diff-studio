@@ -32,13 +32,15 @@ ou alterar plugin, serviço, painel ou a API.
 | Uma sessão do Claude: chat, aprovações, modelos e login (Agent SDK) | `packages/server/src/claude.ts` |
 | Todas as sessões: lista, troca, busca e arrumação | `packages/server/src/sessions.ts`; o acesso ao disco em `session-files.ts` |
 | Conversa gravada em disco → itens do chat, trecho da busca | `packages/server/src/transcript.ts` |
-| Leitura do diff e recusa de mudanças | `packages/server/src/git.ts` |
+| Leitura do diff e dos arquivos do projeto, e recusa de mudanças | `packages/server/src/git.ts` |
 | Pasta com vários projetos: junta os repositórios em um diff só | `packages/server/src/repo-group.ts` |
 | Detecção de mudanças por consulta periódica | `packages/server/src/watcher.ts` |
 | Token, Host e Origin | `packages/server/src/security.ts` |
 | Layout e escolha da view por tipo de painel | `packages/web/src/App.tsx` |
 | Cliente WebSocket e estado da interface | `packages/web/src/connection.ts` |
-| Diff: abas, lista de arquivos e editor | `packages/web/src/views/{DiffView,FileList,DiffEditor}.tsx` |
+| Diff: abas, lista de mudanças e editor | `packages/web/src/views/{DiffView,FileList,DiffEditor}.tsx` |
+| Todos os arquivos: árvore, filtro e editor | `packages/web/src/views/{FileTree,CodeEditor}.tsx`, `packages/web/src/tree.ts` |
+| Opções e funções comuns aos dois editores | `packages/web/src/editor.ts` |
 | Troca de repositório: painel e lista de recentes | `packages/web/src/{RepoPicker.tsx,recents.ts}` |
 | Separação da lista de arquivos por projeto ou pasta | `packages/web/src/groups.ts` |
 | Pedido de aprovação do Claude | `packages/web/src/ApprovalCard.tsx` |
@@ -56,6 +58,8 @@ ou alterar plugin, serviço, painel ou a API.
 - **Diff ao vivo:** `watcher` → `host.emit("repo:changed")` → plugin chama `ctx.git.diff` e `ctx.panels.update`
   → `host.onChange` → `app.ts` envia o `state` inteiro → React redesenha.
 - **Conteúdo de um arquivo:** não vem no `state`; `DiffView` pede `git.file` quando o arquivo ou `revision` muda.
+- **Arquivo sem diff:** a aba "Arquivos" pede `files.list` e `files.read`, também a cada `revision`. Os ignorados pelo git ficam
+  de fora, e `Repo.read` recusa caminhos que não estejam na lista.
 - **Chat:** `claude.send` entra na fila do `ClaudeService` da sessão aberta; cada mudança reenvia o `ChatState` inteiro.
 - **Sessões:** a lista junta o que o Claude Code grava no computador, relido a cada 10 s, com as sessões usadas aqui, que têm
   um `ClaudeService` cada e continuam trabalhando quando outra é aberta. Sessão aberta em outro programa aparece como parada.

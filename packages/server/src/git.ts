@@ -30,9 +30,17 @@ export type RepoInfo = {
   projects: Project[];
 };
 
+export type FileContent =
+  | { type: "text"; text: string }
+  | { type: "omitted"; reason: NonNullable<FileVersions["omitted"]> };
+
 export interface Repo extends GitApi {
   readonly root: string;
   info(): Promise<RepoInfo>;
+  /** Caminhos dos arquivos em disco, com ou sem mudanças, menos os ignorados pelo git. */
+  files(): Promise<string[]>;
+  /** Conteúdo atual de um arquivo de `files`. */
+  read(path: string): Promise<FileContent>;
   discard(options: { target: DiffTarget; path: string }): Promise<void>;
   fingerprint(): Promise<string>;
 }
@@ -219,6 +227,27 @@ export class GitRepo implements Repo {
     }
     const text = (content: Content) => (content && "text" in content ? content.text : null);
     return { original: text(original), modified: text(modified), omitted: null };
+  }
+
+  async files(): Promise<string[]> {
+    const [listed, deleted] = await Promise.all([
+      this.#git(["ls-files", "--cached", "--others", "--exclude-standard", "-z"]),
+      this.#git(["ls-files", "--deleted", "-z"]),
+    ]);
+    const paths = new Set(splitNul(listed));
+    for (const filePath of splitNul(deleted)) paths.delete(filePath);
+    // Repositórios dentro da pasta aparecem com barra no fim.
+    return [...paths].filter((filePath) => !filePath.endsWith("/"));
+  }
+
+  async read(filePath: string): Promise<FileContent> {
+    // O git recusa caminhos fora do repositório; comparar a resposta barra pastas e outras grafias.
+    const listed = await this.#git(["--literal-pathspecs", "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", filePath])
+      .then(splitNul, (): string[] => []);
+    if (!listed.includes(filePath)) throw new Error(`"${filePath}" não está entre os arquivos do projeto`);
+    const content = await this.#worktreeFile(filePath);
+    if (!content) throw new Error(`"${filePath}" não existe mais`);
+    return "text" in content ? { type: "text", text: content.text } : { type: "omitted", reason: content.omitted };
   }
 
   /**

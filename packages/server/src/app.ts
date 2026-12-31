@@ -207,6 +207,8 @@ export async function startApp(options: AppOptions): Promise<App> {
   const handlers: { [M in Request["method"]]: (params: Extract<Request, { method: M }>["params"]) => Promise<Results[M]> } = {
     command: ({ id, args }) => current.host.execute(id, args as Json),
     "git.file": (params) => current.repo.file(params),
+    "files.list": () => current.repo.files(),
+    "files.read": ({ path: filePath }) => current.repo.read(filePath),
     "git.discard": async ({ root, ...params }) => {
       const { repo, notifyChanged } = current;
       if (root !== repo.root) throw new Error("o repositório aberto mudou; confira o arquivo de novo");

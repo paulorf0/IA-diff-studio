@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { DiffTarget } from "@studio/plugin-api";
-import type { LineSelection } from "./views/DiffEditor.tsx";
+import type { LineSelection } from "./editor.ts";
 
 export type Comment = { id: string; target: DiffTarget; path: string; lines: LineSelection; text: string };
 

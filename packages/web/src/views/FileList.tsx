@@ -5,7 +5,6 @@ import type { Comment } from "../comments.ts";
 import { CreateGit } from "../CreateGit.tsx";
 import { groupFiles, type Group } from "../groups.ts";
 import { Icon } from "../Icon.tsx";
-import { Resizer } from "../Resizer.tsx";
 
 type Command = AppState["commands"][number];
 
@@ -15,6 +14,11 @@ const statusLabels = {
   deleted: ["D", "Apagado"],
   renamed: ["R", "Renomeado"],
 } as const;
+
+export function StatusBadge({ status }: Pick<DiffFile, "status">) {
+  const [letter, label] = statusLabels[status];
+  return <span className="status" role="img" aria-label={label} title={label}>{letter}</span>;
+}
 
 export function Counts({ additions, deletions }: Pick<DiffFile, "additions" | "deletions">) {
   return (
@@ -49,7 +53,6 @@ function FileItem({ file, prefix, target, comments, selected, offline, onSelect,
   const [confirming, setConfirming] = useState(false);
   const [discarding, setDiscarding] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [letter, label] = statusLabels[file.status];
   const slash = file.path.lastIndexOf("/") + 1;
   const toggle = () => {
     setError(null);
@@ -66,7 +69,7 @@ function FileItem({ file, prefix, target, comments, selected, offline, onSelect,
     <li>
       <div className="row" data-selected={selected}>
         <button className="select" aria-current={selected} onClick={onSelect} title={file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}>
-          <span className="status" role="img" aria-label={label} title={label}>{letter}</span>
+          <StatusBadge status={file.status} />
           <span className="path">
             <span className={file.status === "deleted" ? "gone" : undefined}>{file.path.slice(slash)}</span>
             <small>{file.path.slice(prefix.length, slash)}</small>
@@ -100,7 +103,7 @@ function FileItem({ file, prefix, target, comments, selected, offline, onSelect,
 }
 
 /** Pasta sem git dentro de uma pasta com vários projetos. */
-function PlainFolder({ name, offline, onCreateGit }: { name: string; offline: boolean; onCreateGit: () => Promise<unknown> }) {
+export function PlainFolder({ name, offline, onCreateGit }: { name: string; offline: boolean; onCreateGit: () => Promise<unknown> }) {
   const [confirming, setConfirming] = useState(false);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -157,9 +160,7 @@ export function FileList({ diff, repo, selected, comments, filters, offline, onF
   const [closed, setClosed] = useState<string[]>([]);
   const toggle = (key: string) => setClosed(closed.includes(key) ? closed.filter((item) => item !== key) : [...closed, key]);
   return (
-    <aside className="side" aria-label="Arquivos alterados">
-      <Resizer name="files" label="Largura da lista de arquivos" edge="right" />
-      <h2>Mudanças {files.length > 0 && <span className="count">{files.length}</span>}</h2>
+    <>
       {filters.length > 0 && (
         <div className="segmented" role="group" aria-label="Filtrar mudanças">
           {filters.map(({ command, target: option }) => (
@@ -204,6 +205,6 @@ export function FileList({ diff, repo, selected, comments, filters, offline, onF
           );
         })}
       </div>
-    </aside>
+    </>
   );
 }

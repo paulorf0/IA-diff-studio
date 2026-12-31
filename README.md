@@ -15,6 +15,9 @@ Opções: `--port <n>` e `--no-open`.
 Para abrir outra pasta sem reiniciar, clique no nome da atual no canto superior esquerdo. Uma pasta com vários
 projetos mostra o diff de cada um separado; em uma pasta sem git, o programa pergunta antes de criar um.
 
+Na aba **Arquivos**, ao lado de **Mudanças**, dá para abrir e comentar qualquer arquivo do projeto, mesmo sem mudanças.
+Os ignorados pelo git não aparecem.
+
 ## Sessões
 
 A aba **Sessões** mostra as conversas com o Claude deste computador, inclusive as abertas no terminal: dá para

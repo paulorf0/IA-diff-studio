@@ -34,7 +34,7 @@ async function openGroup(root: string): Promise<Repo | null> {
   const gitProjects = async () => (await findProjects(root)).filter(({ hasGit }) => hasGit).map((project) => project.path);
   const locate = async (filePath: string) => {
     const project = (await gitProjects()).find((item) => filePath.startsWith(`${item}/`));
-    if (!project) throw new Error(`"${filePath}" não está no diff`);
+    if (!project) throw new Error(`"${filePath}" não está em um projeto com git`);
     return { repo: await openProject(project), path: filePath.slice(project.length + 1) };
   };
 
@@ -68,6 +68,17 @@ async function openGroup(root: string): Promise<Repo | null> {
     async file({ target, path: filePath }) {
       const { repo, path: inner } = await locate(filePath);
       return repo.file({ target, path: inner });
+    },
+    async files() {
+      const files = await mapLimited(await gitProjects(), MAX_PARALLEL, async (project) => {
+        const paths = await openProject(project).then((repo) => repo.files()).catch(() => []);
+        return paths.map((filePath) => `${project}/${filePath}`);
+      });
+      return files.flat();
+    },
+    async read(filePath) {
+      const { repo, path: inner } = await locate(filePath);
+      return repo.read(inner);
     },
     async discard({ target, path: filePath }) {
       const { repo, path: inner } = await locate(filePath);
