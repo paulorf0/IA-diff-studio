@@ -7,6 +7,7 @@ import { CreateGit } from "../CreateGit.tsx";
 import { groupFiles, type Group } from "../groups.ts";
 import { Icon } from "../Icon.tsx";
 import type { Reviews, ReviewStatus } from "../reviews.ts";
+import { normalize } from "../sessions.ts";
 import { DiscardDialog } from "./DiscardDialog.tsx";
 import { FolderButtons } from "./FolderButtons.tsx";
 import { Menu, type MenuItem } from "./Menu.tsx";
@@ -162,9 +163,15 @@ type Props = {
 };
 
 export function FileList({ diff, repo, selected, comments, filters, offline, onFilter, onSelect, onDiscard, onUndoDiscard, reviews, onReview, onCreateGit, onCommit }: Props) {
-  const { files, target } = diff;
+  const { target } = diff;
+  const [query, setQuery] = useState("");
   const [closed, setClosed] = useState<string[]>([]);
-  const groups = groupFiles(repo, files);
+  const allGroups = groupFiles(repo, diff.files);
+  const wanted = normalize(query.trim());
+  const groups = allGroups.filter(({ name }) => normalize(name).includes(wanted));
+  // O que a pesquisa esconde fica fora da seleção, para não ser comitado nem recusado sem aparecer.
+  const files = wanted === "" ? diff.files : groups.flatMap((group) => group.files);
+  const searchLabel = repo.projects.length > 0 ? "Pesquisar projetos" : "Pesquisar pastas";
   const keys = groups.filter(({ plain }) => !plain).map(({ key }) => key);
   const toggle = (key: string) => setClosed(closed.includes(key) ? closed.filter((item) => item !== key) : [...closed, key]);
   const shown = groups.filter(({ key }) => !closed.includes(key)).flatMap((group) => group.files.map((file) => file.path));
@@ -237,8 +244,16 @@ export function FileList({ diff, repo, selected, comments, filters, offline, onF
           onExpand={() => setClosed([])} onCollapse={() => setClosed(keys)}
         />
       </div>
+      {(allGroups.length > 1 || query !== "") && (
+        <div className="side-tools">
+          <input
+            type="search" className="tree-filter" aria-label={searchLabel} placeholder={searchLabel}
+            value={query} onChange={(event) => setQuery(event.target.value)}
+          />
+        </div>
+      )}
       <p className="total">
-        {files.length === 0 ? "Nenhum arquivo alterado." : (
+        {groups.length === 0 && wanted !== "" ? "Nada encontrado." : files.length === 0 ? "Nenhum arquivo alterado." : (
           <>
             {reviewed > 0 ? `${reviewed} de ${files.length} revisados` : files.length === 1 ? "1 arquivo" : `${files.length} arquivos`}
             <Counts additions={totalOf(files, "additions")} deletions={totalOf(files, "deletions")} />
@@ -248,7 +263,7 @@ export function FileList({ diff, repo, selected, comments, filters, offline, onF
         {onUndoDiscard && (
           <button className="icon-button" aria-label="Desfazer a última recusa" title="Desfazer a última recusa" disabled={offline} onClick={onUndoDiscard}><Icon name="redo" /></button>
         )}
-        {files.length > 0 && !hasMany && repo.projects.length === 0 && <button className="button" disabled={offline} onClick={() => commit(null)}>Comitar</button>}
+        {files.length > 0 && !hasMany && wanted === "" && repo.projects.length === 0 && <button className="button" disabled={offline} onClick={() => commit(null)}>Comitar</button>}
       </p>
       {files.length > 1 && (
         <div className="picks" onKeyDown={onKeyDown}>

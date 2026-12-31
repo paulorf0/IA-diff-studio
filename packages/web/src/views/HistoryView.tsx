@@ -5,7 +5,7 @@ import type { Connection } from "../connection.ts";
 import { buildQuestion, countCommits, countFilters, noFilters, skipsCommits, type HistoryPage } from "../history.ts";
 import { Icon } from "../Icon.tsx";
 import { Resizer } from "../Resizer.tsx";
-import { useNow } from "../sessions.ts";
+import { normalize, useNow } from "../sessions.ts";
 import { useLoaded } from "../useLoaded.ts";
 import { CommitDetail } from "./CommitDetail.tsx";
 import { CommitList } from "./CommitList.tsx";
@@ -36,11 +36,14 @@ export function HistoryView(props: Props) {
   const { root, projects } = props.repo;
   const key = `studio-historico:${root}`;
   const [chosen, setChosen] = useState(() => localStorage.getItem(key));
+  const [query, setQuery] = useState("");
   const withGit = projects.filter(({ branch }) => branch !== null);
   const project = (withGit.find(({ path }) => path === chosen) ?? withGit[0])?.path ?? null;
   if (projects.length > 0 && project === null) {
     return <EmptyState icon="branch" title="Nenhum projeto com git" text="O histórico aparece quando um dos projetos da pasta tiver git." />;
   }
+  const wanted = normalize(query.trim());
+  const found = withGit.filter(({ path }) => normalize(path).includes(wanted));
   const choose = (path: string) => {
     localStorage.setItem(key, path);
     setChosen(path);
@@ -48,7 +51,14 @@ export function HistoryView(props: Props) {
   return (
     <ProjectHistory key={project} {...props} project={project}>
       {withGit.length > 0 && <h2>Projeto</h2>}
-      {withGit.map(({ path, branch }) => (
+      {(withGit.length > 1 || query !== "") && (
+        <input
+          type="search" className="project-filter" aria-label="Pesquisar projetos" placeholder="Pesquisar projetos"
+          value={query} onChange={(event) => setQuery(event.target.value)}
+        />
+      )}
+      {withGit.length > 0 && found.length === 0 && <p className="nothing">Nenhum projeto encontrado.</p>}
+      {found.map(({ path, branch }) => (
         <button key={path} aria-current={path === project} title={path} onClick={() => choose(path)}>
           <Icon name="folder" /><span>{path}</span><small>{branch}</small>
         </button>
