@@ -3,6 +3,7 @@ import type { AppState, ChatState, Restored, SessionInfo } from "@studio/server/
 import { ApprovalCard, showApproval } from "./ApprovalCard.tsx";
 import { Chat, focusMessage } from "./Chat.tsx";
 import { buildPrompt, useComments, type Comment } from "./comments.ts";
+import { CommitDialog, type CommitRequest } from "./CommitDialog.tsx";
 import type { Connection } from "./connection.ts";
 import { Icon, type IconName } from "./Icon.tsx";
 import { rememberRecent } from "./recents.ts";
@@ -69,6 +70,8 @@ function Workspace({ app, chat, sessions, offline, connection, draft, onDraft, o
   const [opening, setOpening] = useState<string | null>(null);
   /** Sessão que recebeu comentários sem estar aberta. */
   const [sentTo, setSentTo] = useState<SessionInfo | null>(null);
+  const [committing, setCommitting] = useState<CommitRequest | null>(null);
+  const [committed, setCommitted] = useState<{ repository: string; title: string } | null>(null);
   const { root, name, branch, projects } = app.repo;
   const gitProjects = projects.filter((project) => project.branch !== null).length;
   const branchLabel = branch ?? (gitProjects === 1 ? "1 projeto" : `${gitProjects} projetos`);
@@ -163,6 +166,10 @@ function Workspace({ app, chat, sessions, offline, connection, draft, onDraft, o
             commands={commands}
             onCommand={run}
             onAskClaude={askClaude}
+            onCommit={(request) => {
+              setCommitted(null);
+              setCommitting(request);
+            }}
             approval={card}
           />
         </Suspense>
@@ -248,6 +255,12 @@ function Workspace({ app, chat, sessions, offline, connection, draft, onDraft, o
           <button className="icon-button" aria-label="Fechar aviso" onClick={() => setSentTo(null)}><Icon name="close" /></button>
         </p>
       )}
+      {committed && (
+        <p className="notice sent" role="status">
+          <Icon name="check" /><span>Commit criado em <b>{committed.repository}</b>: {committed.title}</span>
+          <button className="icon-button" aria-label="Fechar aviso" onClick={() => setCommitted(null)}><Icon name="close" /></button>
+        </p>
+      )}
       {problems.map((plugin) => (
         <p key={plugin.id} className="notice" role="alert">
           <Icon name="warning" /><span><b>Plugin {plugin.name}:</b> {plugin.error}</span>
@@ -262,6 +275,20 @@ function Workspace({ app, chat, sessions, offline, connection, draft, onDraft, o
           />
         )}
       </main>
+      {committing && panel && (
+        <CommitDialog
+          request={committing} repo={app.repo} revision={panel.revision} connection={connection} offline={offline} sessionTitle={title}
+          onClose={() => setCommitting(null)}
+          onSent={() => {
+            setCommitting(null);
+            askClaude();
+          }}
+          onCommitted={(repository, commitTitle) => {
+            setCommitting(null);
+            setCommitted({ repository, title: commitTitle });
+          }}
+        />
+      )}
       {switcherOpen && (
         <SessionSwitcher
           title="Trocar de sessão" sessions={sessions ?? []} currentId={chat?.sessionId}

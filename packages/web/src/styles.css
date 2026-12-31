@@ -150,7 +150,8 @@ main { position: relative; flex: 1; min-height: 0; display: flex; }
 .segmented button + button { border-left: 1px solid var(--line); }
 .segmented button:hover, .segmented button[aria-pressed="true"] { background: var(--selected); }
 .segmented button[aria-pressed="true"] { color: var(--text); font-weight: 600; }
-.total { flex: none; display: flex; justify-content: space-between; margin: 0; padding: 8px 16px 6px; font-size: 12px; color: var(--muted); }
+.total { flex: none; display: flex; align-items: center; gap: 8px; margin: 0; padding: 8px 16px 6px; font-size: 12px; color: var(--muted); }
+.total .button { height: 24px; margin-left: auto; color: var(--text); }
 .files { flex: 1; min-height: 0; padding: 0 8px 8px; overflow: auto; }
 .files ul { margin: 0; padding: 0; list-style: none; }
 .group-title { position: sticky; z-index: 1; top: 0; display: flex; align-items: center; gap: 6px; width: 100%; height: 32px; padding: 0 6px; border: 0; border-top: 1px solid var(--line); background: var(--bar); text-align: left; font-size: 13px; }
@@ -159,6 +160,13 @@ main { position: relative; flex: 1; min-height: 0; display: flex; }
 .group-title b { flex: 0 1 auto; min-width: 40px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .group-title small { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); }
 .group-title .button { flex: none; height: 24px; }
+.project-title { position: sticky; z-index: 1; top: 0; display: flex; align-items: center; gap: 6px; border-top: 1px solid var(--line); background: var(--bar); }
+.project-title .group-title { position: static; flex: 1; min-width: 0; height: 46px; border: 0; }
+.project-title .group-title > span { flex: 1; min-width: 0; line-height: 18px; }
+.project-title .group-title > span > span { display: flex; align-items: center; gap: 6px; }
+.project-title .group-title b { display: block; }
+.project-title .group-title small { flex: 0 1 auto; }
+.project-title .button { height: 24px; }
 .nothing { margin: 0; padding: 4px 8px 10px 24px; font-size: 12px; color: var(--muted); }
 .create-git p { margin: 0 0 10px; overflow-wrap: anywhere; font-size: 13px; }
 .create-git .actions { display: flex; justify-content: flex-end; gap: 8px; }
@@ -363,6 +371,18 @@ textarea:disabled { background: var(--raised); }
 .rewind-options button:disabled { border-color: var(--line); background: none; color: var(--muted); opacity: .6; }
 .rewind-options :is(b, small) { display: block; }
 .rewind-options small { color: var(--muted); }
+.commit .segmented { margin: 12px 0; }
+.commit .segmented button { height: 28px; }
+.commit-branch { display: flex; align-items: center; gap: 5px; margin-top: 4px; font-size: 13px; color: var(--muted); }
+.commit label { display: block; margin-bottom: 12px; font-size: 13px; font-weight: 600; }
+.commit label small { font-weight: 400; color: var(--muted); }
+.commit label :is(input, textarea) { margin: 4px 0 0; font-weight: 400; }
+.commit p.error { max-height: 160px; margin: 0 0 12px; overflow: auto; color: var(--warn-text); }
+.commit-files { margin-bottom: 14px; border: 1px solid var(--line); border-radius: 5px; background: var(--bg); }
+.commit-files p { display: flex; justify-content: space-between; align-items: center; margin: 0; padding: 6px 10px; font-size: 13px; }
+.commit-files ul { max-height: 140px; margin: 0; padding: 0 10px 6px; list-style: none; overflow: auto; }
+.commit-files li { display: flex; align-items: center; gap: 8px; height: 24px; font-size: 13px; }
+.commit-files li span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .session-dialog .link { margin-right: auto; }
 .known-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; }
 .switcher { width: min(640px, calc(100vw - 16px)); max-height: min(560px, calc(100vh - 80px)); margin: 104px auto auto; padding: 0; border: 1px solid var(--edge); border-radius: 6px; background: var(--bar); color: var(--text); box-shadow: 0 12px 40px #000a; }

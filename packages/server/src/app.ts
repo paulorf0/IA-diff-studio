@@ -216,6 +216,14 @@ export async function startApp(options: AppOptions): Promise<App> {
       notifyChanged();
       return null;
     },
+    "git.diff": (params) => current.repo.diff(params),
+    "git.commit": async ({ root, ...params }) => {
+      const { repo, notifyChanged } = current;
+      if (root !== repo.root) throw new Error("o repositório aberto mudou; tente de novo");
+      await repo.commit(params);
+      notifyChanged();
+      return null;
+    },
     "folders.list": ({ path: dir }) => listFolders(dir === undefined ? path.dirname(current.repo.root) : dir),
     "repo.open": ({ path: dir, create = false }) => openRepo(dir, create),
     "project.create": async ({ root, path: project }) => {

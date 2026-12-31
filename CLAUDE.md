@@ -46,6 +46,7 @@ ou alterar plugin, serviço, painel ou a API.
 | Opções e funções comuns aos dois editores | `packages/web/src/editor.ts` |
 | Troca de repositório: painel e lista de recentes | `packages/web/src/{RepoPicker.tsx,recents.ts}` |
 | Voltar a conversa ou o código para antes de uma mensagem: diálogo | `packages/web/src/RewindDialog.tsx`; no servidor, `rewind` em `claude.ts` e `sessions.ts` |
+| Comitar: diálogo com o pedido ao Claude ou título e mensagem | `packages/web/src/CommitDialog.tsx`; no servidor, `commit` em `git.ts` e `repo-group.ts` |
 | Separação da lista de arquivos por projeto ou pasta | `packages/web/src/groups.ts` |
 | Pedido de aprovação do Claude | `packages/web/src/ApprovalCard.tsx` |
 | Aba Sessões: filtros, lista e seleção | `packages/web/src/views/SessionsView.tsx`; o painel da direita em `SessionDetail.tsx` |

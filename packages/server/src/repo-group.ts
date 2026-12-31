@@ -84,6 +84,10 @@ async function openGroup(root: string): Promise<Repo | null> {
       const { repo, path: inner } = await locate(filePath);
       await repo.discard({ target, path: inner });
     },
+    async commit({ project, ...options }) {
+      if (project === null || !(await gitProjects()).includes(project)) throw new Error("escolha um projeto com git para comitar");
+      await (await openProject(project)).commit({ project: null, ...options });
+    },
     async fingerprint() {
       const projects = await findProjects(root);
       const parts = await mapLimited(projects, MAX_PARALLEL, async (project) => {

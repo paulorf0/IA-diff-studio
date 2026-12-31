@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type { Diff } from "@studio/plugin-api";
 import type { AppState, SessionInfo } from "@studio/server/protocol";
 import { isAboutCurrentFile, type Comment, type useComments } from "../comments.ts";
+import type { CommitRequest } from "../CommitDialog.tsx";
 import type { Connection } from "../connection.ts";
 import { CommentList } from "./CommentList.tsx";
 import { EmptyState } from "./EmptyState.tsx";
@@ -34,6 +35,7 @@ type Props = {
   commands: AppState["commands"];
   onCommand: (id: string) => void;
   onAskClaude: () => void;
+  onCommit: (request: CommitRequest) => void;
   /** Pedido de aprovação aberto; ocupa o lugar da lista de comentários. */
   approval: ReactNode;
 };
@@ -70,7 +72,7 @@ export default function DiffView(props: Props) {
       <SidePanel
         open={props.filesOpen} onToggle={props.onToggleFiles}
         diff={diff} repo={repo} revision={revision} connection={connection} offline={offline} comments={comments}
-        filters={filters} selected={current?.path} onFilter={onCommand} onOpen={open}
+        filters={filters} selected={current?.path} onFilter={onCommand} onOpen={open} onCommit={props.onCommit}
       />
       <section className="file">
         {current && (

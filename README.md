@@ -18,6 +18,9 @@ projetos mostra o diff de cada um separado; em uma pasta sem git, o programa per
 Na aba **Arquivos**, ao lado de **Mudanças**, dá para abrir e comentar qualquer arquivo do projeto, mesmo sem mudanças.
 Os ignorados pelo git não aparecem.
 
+O botão **Comitar** pede o commit ao Claude ou cria um com o título e a mensagem que você escrever. Em uma pasta com vários
+projetos, cada um com mudanças tem o seu.
+
 ## Sessões
 
 A aba **Sessões** mostra as conversas com o Claude deste computador, inclusive as abertas no terminal: dá para

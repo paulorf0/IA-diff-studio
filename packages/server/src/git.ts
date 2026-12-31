@@ -34,6 +34,15 @@ export type FileContent =
   | { type: "text"; text: string }
   | { type: "omitted"; reason: NonNullable<FileVersions["omitted"]> };
 
+export type CommitOptions = {
+  /** Um dos `projects`, ou `null` quando a pasta aberta é o repositório. */
+  project: string | null;
+  /** "staged" comita só o stage; "working", tudo que mudou. */
+  target: "working" | "staged";
+  title: string;
+  message: string;
+};
+
 export interface Repo extends GitApi {
   readonly root: string;
   info(): Promise<RepoInfo>;
@@ -42,6 +51,7 @@ export interface Repo extends GitApi {
   /** Conteúdo atual de um arquivo de `files`. */
   read(path: string): Promise<FileContent>;
   discard(options: { target: DiffTarget; path: string }): Promise<void>;
+  commit(options: CommitOptions): Promise<void>;
   fingerprint(): Promise<string>;
 }
 
@@ -273,6 +283,28 @@ export class GitRepo implements Repo {
     // Um arquivo não rastreado pode ocupar o caminho antigo sem aparecer no diff; não o sobrescreve.
     if (file.status !== "modified" && await this.#stat(previousPath)) return;
     await this.#git(["--literal-pathspecs", "restore", "--worktree", "--", previousPath]);
+  }
+
+  async commit({ project, target, title, message }: CommitOptions): Promise<void> {
+    if (project !== null) throw new Error("a pasta aberta mudou; tente de novo");
+    if ((await this.#git(["ls-files", "--unmerged", "-z"])).length > 0) throw new Error("há conflitos de merge; resolva-os antes de comitar");
+    const previousIndex = (await this.#git(["write-tree"])).toString("utf8").trim();
+    try {
+      if (target === "working") {
+        // Repositórios dentro deste entrariam como uma referência quebrada.
+        const nested = splitNul(await this.#git(["ls-files", "--others", "--exclude-standard", "-z"])).filter((name) => name.endsWith("/"));
+        await this.#git(["add", "-A", "--", ".", ...nested.map((name) => `:(exclude,literal)${name.slice(0, -1)}`)]);
+      }
+      if (await this.#git(["diff", "--cached", "--quiet"]).then(() => true, () => false)) throw new Error("não há nada para comitar");
+      await this.#git(["commit", "-q", "-m", title, ...(message.trim() === "" ? [] : ["-m", message])]);
+    } catch (error) {
+      // Se um hook recusar o commit, o stage volta a ser o que era.
+      if (target === "working") await this.#git(["read-tree", previousIndex]);
+      if (/tell me who you are/i.test((error as Error).message)) {
+        throw new Error('o git não sabe quem você é; rode git config --global user.name "Seu nome" e git config --global user.email "seu@email"');
+      }
+      throw error;
+    }
   }
 
   /** Muda sempre que o diff puder ter mudado: commit, stage ou conteúdo dos arquivos alterados. */

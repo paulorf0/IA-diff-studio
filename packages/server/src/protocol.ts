@@ -1,5 +1,5 @@
 import type { CommandInfo, PanelInfo, PluginInfo } from "@studio/core";
-import type { FileVersions, Json } from "@studio/plugin-api";
+import type { Diff, FileVersions, Json } from "@studio/plugin-api";
 import { z } from "zod";
 import type { FolderList } from "./folders.ts";
 import type { FileContent, RepoInfo } from "./git.ts";
@@ -24,6 +24,18 @@ export const requestSchema = z.discriminatedUnion("method", [
   z.object({ id: z.number(), method: z.literal("files.list"), params: z.object({}) }),
   z.object({ id: z.number(), method: z.literal("files.read"), params: z.object({ path: z.string() }) }),
   z.object({ id: z.number(), method: z.literal("git.discard"), params: z.object({ root: z.string(), target, path: z.string() }) }),
+  z.object({ id: z.number(), method: z.literal("git.diff"), params: z.object({ target }) }),
+  z.object({
+    id: z.number(),
+    method: z.literal("git.commit"),
+    params: z.object({
+      root: z.string(),
+      project: z.string().nullable(),
+      target: z.enum(["working", "staged"]),
+      title: z.string().trim().min(1),
+      message: z.string(),
+    }),
+  }),
   z.object({ id: z.number(), method: z.literal("folders.list"), params: z.object({ path: z.string().min(1).nullable().optional() }) }),
   z.object({ id: z.number(), method: z.literal("repo.open"), params: z.object({ path: z.string().min(1), create: z.boolean().optional() }) }),
   z.object({ id: z.number(), method: z.literal("project.create"), params: z.object({ root: z.string(), path: z.string() }) }),
@@ -72,6 +84,8 @@ export type Results = {
   "files.list": string[];
   "files.read": FileContent;
   "git.discard": null;
+  "git.diff": Diff;
+  "git.commit": null;
   "folders.list": FolderList;
   /** Com `needsGit`, nada foi aberto: a pasta não tem git e é preciso confirmar com `create`. */
   "repo.open": { needsGit: boolean };

@@ -2,6 +2,7 @@ import { useState, type ComponentProps } from "react";
 import type { Diff } from "@studio/plugin-api";
 import type { AppState } from "@studio/server/protocol";
 import type { Comment } from "../comments.ts";
+import type { CommitRequest } from "../CommitDialog.tsx";
 import type { Connection } from "../connection.ts";
 import { Icon } from "../Icon.tsx";
 import { Resizer } from "../Resizer.tsx";
@@ -22,10 +23,11 @@ type Props = {
   selected: string | undefined;
   onFilter: (commandId: string) => void;
   onOpen: (path: string, mode: Mode) => void;
+  onCommit: (request: CommitRequest) => void;
 };
 
 /** As mudanças e, na outra aba, todos os arquivos. */
-export function SidePanel({ open, onToggle, diff, repo, revision, connection, offline, comments, filters, selected, onFilter, onOpen }: Props) {
+export function SidePanel({ open, onToggle, diff, repo, revision, connection, offline, comments, filters, selected, onFilter, onOpen, onCommit }: Props) {
   const [side, setSide] = useState<"changes" | "files">("changes");
   /** A lista de todos os arquivos só é pedida depois de aberta pela primeira vez. */
   const [filesVisited, setFilesVisited] = useState(false);
@@ -57,7 +59,7 @@ export function SidePanel({ open, onToggle, diff, repo, revision, connection, of
           <FileList
             diff={diff} repo={repo} selected={files.find(({ path }) => path === selected)} comments={comments}
             filters={filters} offline={offline} onFilter={onFilter} onSelect={(path) => onOpen(path, "diff")}
-            onDiscard={(path) => connection.request("git.discard", { root, target, path })} onCreateGit={createGit}
+            onDiscard={(path) => connection.request("git.discard", { root, target, path })} onCreateGit={createGit} onCommit={onCommit}
           />
         </div>
         {filesVisited && (

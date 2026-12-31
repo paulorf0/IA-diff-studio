@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { Diff, DiffFile } from "@studio/plugin-api";
 import type { AppState } from "@studio/server/protocol";
 import type { Comment } from "../comments.ts";
+import type { CommitRequest } from "../CommitDialog.tsx";
 import { CreateGit } from "../CreateGit.tsx";
 import { groupFiles, type Group } from "../groups.ts";
 import { Icon } from "../Icon.tsx";
@@ -35,7 +36,7 @@ function discardWarning(target: Diff["target"], status: DiffFile["status"]): str
   return `Voltar à versão ${version}? Não dá para desfazer.`;
 }
 
-const totalOf = (files: DiffFile[], key: "additions" | "deletions") => files.reduce((sum, file) => sum + (file[key] ?? 0), 0);
+export const totalOf = (files: DiffFile[], key: "additions" | "deletions") => files.reduce((sum, file) => sum + (file[key] ?? 0), 0);
 
 type FileItemProps = {
   file: DiffFile;
@@ -128,8 +129,25 @@ export function PlainFolder({ name, offline, onCreateGit }: { name: string; offl
   );
 }
 
-function GroupTitle({ group, open, onToggle }: { group: Group; open: boolean; onToggle: () => void }) {
+type GroupTitleProps = { group: Group; open: boolean; offline: boolean; onToggle: () => void; onCommit: () => void };
+
+function GroupTitle({ group, open, offline, onToggle, onCommit }: GroupTitleProps) {
   const { name, branch, files } = group;
+  // Só os projetos têm branch; as pastas de um repositório são comitadas juntas.
+  if (branch !== null && files.length > 0) {
+    return (
+      <div className="project-title">
+        <button className="group-title" aria-expanded={open} title={`${name} (${branch})`} onClick={onToggle}>
+          <Icon name={open ? "down" : "right"} size={12} />
+          <span>
+            <b>{name}</b>
+            <span><small>{branch}</small><span className="count">{files.length}</span><Counts additions={totalOf(files, "additions")} deletions={totalOf(files, "deletions")} /></span>
+          </span>
+        </button>
+        <button className="button" aria-label={`Comitar ${name}`} disabled={offline} onClick={onCommit}>Comitar</button>
+      </div>
+    );
+  }
   return (
     <button className="group-title" aria-expanded={open} title={branch ? `${name} (${branch})` : name} onClick={onToggle}>
       <Icon name={open ? "down" : "right"} size={12} />
@@ -153,12 +171,14 @@ type Props = {
   onSelect: (path: string) => void;
   onDiscard: (path: string) => Promise<unknown>;
   onCreateGit: (path: string) => Promise<unknown>;
+  onCommit: (request: CommitRequest) => void;
 };
 
-export function FileList({ diff, repo, selected, comments, filters, offline, onFilter, onSelect, onDiscard, onCreateGit }: Props) {
+export function FileList({ diff, repo, selected, comments, filters, offline, onFilter, onSelect, onDiscard, onCreateGit, onCommit }: Props) {
   const { files, target } = diff;
   const [closed, setClosed] = useState<string[]>([]);
   const toggle = (key: string) => setClosed(closed.includes(key) ? closed.filter((item) => item !== key) : [...closed, key]);
+  const commit = (project: string | null) => onCommit({ project, target: target === "staged" ? "staged" : "working" });
   return (
     <>
       {filters.length > 0 && (
@@ -172,6 +192,7 @@ export function FileList({ diff, repo, selected, comments, filters, offline, onF
         <p className="total">
           {files.length === 1 ? "1 arquivo" : `${files.length} arquivos`}
           <Counts additions={totalOf(files, "additions")} deletions={totalOf(files, "deletions")} />
+          {repo.projects.length === 0 && <button className="button" disabled={offline} onClick={() => commit(null)}>Comitar</button>}
         </p>
       )}
       <div className="files">
@@ -181,7 +202,7 @@ export function FileList({ diff, repo, selected, comments, filters, offline, onF
           const open = !closed.includes(key);
           return (
             <section key={key} className="group" aria-label={name}>
-              <GroupTitle group={group} open={open} onToggle={() => toggle(key)} />
+              <GroupTitle group={group} open={open} offline={offline} onToggle={() => toggle(key)} onCommit={() => commit(key)} />
               {open && error && <p className="message error">{error}</p>}
               {open && !error && group.files.length === 0 && <p className="nothing">Nada mudou.</p>}
               {open && (

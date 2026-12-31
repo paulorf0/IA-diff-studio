@@ -1,6 +1,12 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { Icon } from "./Icon.tsx";
 import { countSessions } from "./sessions.ts";
+
+/** Só o começo do clique conta: selecionar um texto e soltar o mouse fora não fecha. */
+function isBackdrop({ target, currentTarget, clientX, clientY }: MouseEvent): boolean {
+  const { left, right, top, bottom } = currentTarget.getBoundingClientRect();
+  return target === currentTarget && (clientX < left || clientX > right || clientY < top || clientY > bottom);
+}
 
 export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -8,7 +14,7 @@ export function Dialog({ title, onClose, children }: { title: string; onClose: (
   return (
     <dialog
       ref={dialog} className="session-dialog" aria-label={title} onClose={onClose}
-      onClick={(event) => event.target === event.currentTarget && onClose()}
+      onMouseDown={(event) => isBackdrop(event) && onClose()}
     >
       <h2>{title}</h2>
       {children}
