@@ -23,7 +23,7 @@ export function describeInput(input: Input): string {
 
 /** Converte a conversa gravada em disco para o formato do chat. */
 export function toItems(messages: SessionMessage[]): ChatItem[] {
-  return messages.flatMap(({ type, message, parent_tool_use_id: parent }): ChatItem[] => {
+  return messages.flatMap(({ type, uuid, message, parent_tool_use_id: parent }): ChatItem[] => {
     const parsed = messageSchema.safeParse(message);
     if (type === "system" || parent !== null || !parsed.success) return [];
     const { content } = parsed.data;
@@ -33,7 +33,7 @@ export function toItems(messages: SessionMessage[]): ChatItem[] {
       if (!block) return [];
       if (block.type === "tool_use") return [{ type: "tool", name: block.name, detail: describeInput(block.input) }];
       const text = type === "user" ? block.text.replace(REMINDERS, "").trim() : block.text;
-      return text.trim() === "" || (type === "user" && INTERNAL.test(text)) ? [] : [{ type, text }];
+      return text.trim() === "" || (type === "user" && INTERNAL.test(text)) ? [] : [type === "user" ? { type, text, id: uuid } : { type, text }];
     });
   });
 }

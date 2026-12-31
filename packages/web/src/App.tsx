@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
-import type { AppState, ChatState, SessionInfo } from "@studio/server/protocol";
+import type { AppState, ChatState, Restored, SessionInfo } from "@studio/server/protocol";
 import { ApprovalCard, showApproval } from "./ApprovalCard.tsx";
 import { Chat, focusMessage } from "./Chat.tsx";
 import { buildPrompt, useComments, type Comment } from "./comments.ts";
@@ -38,6 +38,11 @@ export function App({ connection }: { connection: Connection }) {
       key={app.repo.root} app={app} chat={chat} sessions={sessions} offline={status !== "open"} connection={connection}
       draft={(chat && drafts[chat.sessionId]) ?? ""}
       onDraft={(text) => chat && setDrafts((all) => ({ ...all, [chat.sessionId]: text }))}
+      onRestored={({ session, text }) => {
+        // O que já estava escrito nessa sessão continua, depois da mensagem devolvida.
+        if (text !== null) setDrafts((all) => ({ ...all, [session]: [text, all[session]].filter(Boolean).join("\n\n") }));
+        requestAnimationFrame(focusMessage);
+      }}
     />
   );
 }
@@ -50,9 +55,10 @@ type WorkspaceProps = {
   connection: Connection;
   draft: string;
   onDraft: (text: string) => void;
+  onRestored: (result: Restored) => void;
 };
 
-function Workspace({ app, chat, sessions, offline, connection, draft, onDraft }: WorkspaceProps) {
+function Workspace({ app, chat, sessions, offline, connection, draft, onDraft, onRestored }: WorkspaceProps) {
   const [selected, setSelected] = useState<string | null>(null);
   const [chatOpen, setChatOpen] = useState(true);
   const [commentsOpen, setCommentsOpen] = useState(true);
@@ -238,7 +244,7 @@ function Workspace({ app, chat, sessions, offline, connection, draft, onDraft }:
         <div className="panel">{renderPanel()}</div>
         {chat && chatOpen && !inSessions && (
           <Chat
-            chat={chat} title={title} draft={draft} offline={offline} connection={connection} onDraft={onDraft}
+            chat={chat} title={title} draft={draft} offline={offline} connection={connection} onDraft={onDraft} onRestored={onRestored}
             onSwitch={() => setSwitcherOpen(true)} onCreate={createSession} onClose={() => setChatOpen(false)}
           />
         )}

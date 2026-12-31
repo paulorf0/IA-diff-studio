@@ -254,6 +254,12 @@ export async function startApp(options: AppOptions): Promise<App> {
     "sessions.tag": async ({ sessions: ids, tag }) => (await sessions.tag(ids, tag), null),
     "sessions.archive": async ({ sessions: ids, archived }) => (await sessions.setArchived(ids, archived), null),
     "sessions.duplicate": async ({ session }) => ({ session: await sessions.duplicate(session) }),
+    "sessions.fork": async ({ session, message }) => {
+      if (switching) throw new Error("espere a troca de repositório terminar");
+      return sessions.fork(session, message);
+    },
+    "sessions.rewindPreview": ({ session, message }) => sessions.previewRewind(session, message),
+    "sessions.rewind": ({ session, message, restore }) => sessions.rewind(session, message, restore),
     "sessions.remove": async ({ sessions: ids }) => (await sessions.remove(ids), null),
   };
 

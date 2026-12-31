@@ -10,8 +10,8 @@ export type SessionFiles = {
   rename(id: string, title: string): Promise<void>;
   tag(id: string, tag: string | null): Promise<void>;
   setArchived(id: string, archived: boolean): Promise<void>;
-  /** Devolve o id da cópia. */
-  duplicate(id: string, title: string): Promise<string>;
+  /** Devolve o id da cópia, que termina na mensagem `upTo`, se houver. */
+  duplicate(id: string, title: string, upTo: string | null): Promise<string>;
   remove(id: string): Promise<void>;
 };
 
@@ -21,6 +21,6 @@ export const claudeSessionFiles: SessionFiles = {
   rename: (id, title) => renameSession(id, title),
   tag: (id, tag) => tagSession(id, tag),
   setArchived: (id, archived) => (archived ? archiveSession(id) : unarchiveSession(id)),
-  duplicate: async (id, title) => (await forkSession(id, { title })).sessionId,
+  duplicate: async (id, title, upTo) => (await forkSession(id, { title, ...(upTo ? { upToMessageId: upTo } : {}) })).sessionId,
   remove: (id) => deleteSession(id),
 };

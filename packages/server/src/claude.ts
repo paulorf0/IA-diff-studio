@@ -2,10 +2,13 @@ import { randomUUID } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import {
-  query as sdkQuery, type CanUseTool, type Options, type PermissionMode, type PermissionResult, type SDKMessage,
+  query as sdkQuery, type CanUseTool, type Options, type PermissionMode, type PermissionResult, type Query as SDKQuery,
+  type RewindFilesResult, type SDKMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import type { ClaudeApi } from "@studio/plugin-api";
-import type { Approval, ApprovalMode, ChatItem, ChatState, ClaudeAuth, Effort, ModelOption, SessionStatus } from "./protocol.ts";
+import type {
+  Approval, ApprovalMode, ChatItem, ChatState, ClaudeAuth, Effort, ModelOption, RewindPreview, RewindScope, SessionStatus,
+} from "./protocol.ts";
 import { describeInput } from "./transcript.ts";
 
 const MAX_PREVIEW_BYTES = 2 * 1024 * 1024;
@@ -22,29 +25,44 @@ export type Query = (input: { prompt: string; options: Options }) => Turn;
 
 export type ListModels = (options: Options) => Promise<ModelOption[]>;
 
+export type RewindFiles = (options: Options, messageId: string, dryRun: boolean) => Promise<RewindFilesResult>;
+
 type Input = Record<string, unknown>;
 
 export type Choice = { auth: ClaudeAuth; model: string; effort: Effort | null; mode: ApprovalMode };
 
-/** Abre o Claude Code só para ler a lista, sem enviar mensagem nem consumir uso. */
-export const listSdkModels: ListModels = async (options) => {
+/** Abre o Claude Code sem enviar mensagem nem consumir uso. */
+async function withIdleClaude<T>(options: Options, run: (session: SDKQuery) => Promise<T>): Promise<T> {
   const abort = new AbortController();
   const noPrompt = async function* (): AsyncGenerator<never> {
     await new Promise((resolve) => abort.signal.addEventListener("abort", resolve, { once: true }));
   };
   const session = sdkQuery({ prompt: noPrompt(), options: { ...options, abortController: abort } });
   try {
-    const models = await session.supportedModels();
-    return models.map(({ value, resolvedModel, displayName, description, supportedEffortLevels, supportsAutoMode }) => {
-      const resolved = models.find((model) => model.value !== DEFAULT_MODEL && model.resolvedModel === resolvedModel);
-      const name = value !== DEFAULT_MODEL ? displayName : resolved ? `Padrão (${resolved.displayName})` : "Padrão";
-      return { id: value, name, description, efforts: supportedEffortLevels ?? [], autoMode: supportsAutoMode ?? false };
-    });
+    return await run(session);
   } finally {
     session.close();
     abort.abort();
   }
-};
+}
+
+export const listSdkModels: ListModels = (options) => withIdleClaude(options, async (session) => {
+  const models = await session.supportedModels();
+  return models.map(({ value, resolvedModel, displayName, description, supportedEffortLevels, supportsAutoMode }) => {
+    const resolved = models.find((model) => model.value !== DEFAULT_MODEL && model.resolvedModel === resolvedModel);
+    const name = value !== DEFAULT_MODEL ? displayName : resolved ? `Padrão (${resolved.displayName})` : "Padrão";
+    return { id: value, name, description, efforts: supportedEffortLevels ?? [], autoMode: supportsAutoMode ?? false };
+  });
+});
+
+const rewindSdkFiles: RewindFiles = (options, messageId, dryRun) =>
+  withIdleClaude(options, (session) => session.rewindFiles(messageId, { dryRun }));
+
+/** Relativo à pasta da sessão, se estiver dentro dela. */
+function shownPath(cwd: string, file: string): string {
+  const relative = path.relative(cwd, file);
+  return (relative.startsWith("..") || path.isAbsolute(relative) ? file : relative).replaceAll("\\", "/");
+}
 
 /** Calcula o resultado de Edit e Write sem alterar o arquivo. */
 async function previewChange(cwd: string, tool: string, input: Input): Promise<Approval["preview"]> {
@@ -54,8 +72,7 @@ async function previewChange(cwd: string, tool: string, input: Input): Promise<A
   const info = await stat(full).catch(() => null);
   if (info && (!info.isFile() || info.size > MAX_PREVIEW_BYTES)) return null;
   const original = info ? (await readFile(full, "utf8")).replaceAll("\r\n", "\n") : "";
-  const relative = path.relative(cwd, full);
-  const shown = (relative.startsWith("..") || path.isAbsolute(relative) ? full : relative).replaceAll("\\", "/");
+  const shown = shownPath(cwd, full);
 
   if (tool === "Write") return typeof content === "string" ? { path: shown, original, modified: content } : null;
   if (typeof oldText !== "string" || typeof newText !== "string") return null;
@@ -92,6 +109,7 @@ export class ClaudeService implements ClaudeApi {
   readonly #cwd: string;
   readonly #query: Query;
   readonly #listModels: ListModels;
+  readonly #rewindFiles: RewindFiles;
   readonly #apiKey: string | undefined;
   readonly #models = new Map<ClaudeAuth, ModelOption[]>();
   readonly #loadingModels = new Set<ClaudeAuth>();
@@ -105,6 +123,9 @@ export class ClaudeService implements ClaudeApi {
   #id: string = randomUUID();
   /** O Claude Code já gravou a sessão, então a próxima mensagem a continua. */
   #saved = false;
+  /** Depois de uma volta, a próxima mensagem continua daqui. Até lá, o disco ainda tem a conversa inteira. */
+  #resumeAt: string | null = null;
+  #rewinding = false;
   #omitted = 0;
   #unread = false;
   #updatedAt = Date.now();
@@ -119,6 +140,7 @@ export class ClaudeService implements ClaudeApi {
     apiKey?: string | undefined;
     query?: Query;
     listModels?: ListModels;
+    rewindFiles?: RewindFiles;
     /** Opções iniciais; as que a conta não aceitar voltam ao padrão. */
     choice?: Choice | undefined;
     /** Continua uma sessão gravada em disco. */
@@ -128,6 +150,7 @@ export class ClaudeService implements ClaudeApi {
     this.#onChange = options.onChange;
     this.#query = options.query ?? sdkQuery;
     this.#listModels = options.listModels ?? listSdkModels;
+    this.#rewindFiles = options.rewindFiles ?? rewindSdkFiles;
     this.#apiKey = options.apiKey;
     if (options.choice) this.#choice = options.choice;
     if (options.saved) {
@@ -151,6 +174,14 @@ export class ClaudeService implements ClaudeApi {
 
   get isEmpty(): boolean {
     return this.#items.length === 0 && this.#queue.length === 0;
+  }
+
+  get isSaved(): boolean {
+    return this.#saved;
+  }
+
+  get resumeAt(): string | null {
+    return this.#resumeAt;
   }
 
   get firstPrompt(): string | undefined {
@@ -185,6 +216,7 @@ export class ClaudeService implements ClaudeApi {
   }
 
   send(text: string): void {
+    if (this.#rewinding) throw new Error("espere a volta terminar para enviar");
     this.#queue.push(text);
     if (!this.#abort) this.#finished = this.#runQueue();
     this.#onChange();
@@ -277,6 +309,48 @@ export class ClaudeService implements ClaudeApi {
     this.#omitted = omitted;
   }
 
+  async previewRewind(messageId: string): Promise<RewindPreview> {
+    const { canRewind, filesChanged = [], insertions = 0, deletions = 0 } = await this.#rewindFiles(this.#rewindOptions(), messageId, true);
+    if (!canRewind) return { type: "unavailable", reason: "O Claude Code não guardou como os arquivos estavam nessa mensagem." };
+    return { type: "available", files: filesChanged.map((file) => shownPath(this.#cwd, file)), additions: insertions, deletions };
+  }
+
+  /**
+   * Volta para antes da mensagem. `previous` é a anterior a ela na conversa gravada, ou `null` se ela for a primeira.
+   * Devolve quantos arquivos não puderam ser restaurados.
+   */
+  async rewind({ messageId, previous, restore }: { messageId: string; previous: string | null; restore: RewindScope }): Promise<number> {
+    if (this.#abort || this.#rewinding) throw new Error("espere o Claude terminar ou pare a resposta antes de voltar");
+    this.#rewinding = true;
+    let skipped = 0;
+    try {
+      if (restore !== "conversation") {
+        const result = await this.#rewindFiles(this.#rewindOptions(), messageId, false);
+        if (!result.canRewind) throw new Error(`não foi possível restaurar o código: ${result.error ?? "sem detalhes"}`);
+        skipped = result.skippedLinks ?? 0;
+      }
+    } finally {
+      this.#rewinding = false;
+    }
+    if (restore !== "code") this.#cut(messageId, previous);
+    this.#onChange();
+    return skipped;
+  }
+
+  #cut(messageId: string, previous: string | null): void {
+    if (previous === null) {
+      // Não sobra nada para continuar: começa outra sessão, e a antiga fica na lista.
+      this.#id = randomUUID();
+      this.#saved = false;
+      this.#resumeAt = null;
+      this.replaceItems({ items: [], omitted: 0 });
+      return;
+    }
+    this.#resumeAt = previous;
+    const index = this.#items.findIndex((item) => item.type === "user" && item.id === messageId);
+    if (index >= 0) this.#items = this.#items.slice(0, index);
+  }
+
   async ask({ prompt }: { prompt: string }): Promise<string> {
     let loggedOut = false;
     const choice = this.#choice;
@@ -348,6 +422,14 @@ export class ClaudeService implements ClaudeApi {
     return { cwd: this.#cwd, tools: [], settingSources: [], strictMcpConfig: true, persistSession: false };
   }
 
+  /** Sem as configurações, para não rodar os hooks de início de sessão. */
+  #rewindOptions(): Options {
+    return {
+      cwd: this.#cwd, env: this.#env(this.#choice.auth), tools: [], settingSources: [], strictMcpConfig: true,
+      enableFileCheckpointing: true, resume: this.#id,
+    };
+  }
+
   #chatOptions(abort: AbortController, choice: Choice): Options {
     return {
       cwd: this.#cwd,
@@ -360,7 +442,11 @@ export class ClaudeService implements ClaudeApi {
       disallowedTools: ["AskUserQuestion"],
       includePartialMessages: true,
       canUseTool: this.#requestApproval,
+      enableFileCheckpointing: true,
+      // Devolve cada mensagem enviada com o id dela, usado para voltar ou criar um fork.
+      extraArgs: { "replay-user-messages": null },
       ...(this.#saved ? { resume: this.#id } : { sessionId: this.#id }),
+      ...(this.#resumeAt ? { resumeSessionAt: this.#resumeAt } : {}),
     };
   }
 
@@ -391,6 +477,10 @@ export class ClaudeService implements ClaudeApi {
       this.#loggedOut = false;
       this.#id = message.session_id;
       this.#saved = true;
+    } else if (message.type === "user" && "isReplay" in message && message.uuid) {
+      this.#resumeAt = null;
+      const sent = this.#items.findLast((item) => item.type === "user");
+      if (sent) sent.id = message.uuid;
     } else if (message.type === "stream_event" && message.parent_tool_use_id === null) {
       const { event } = message;
       if (event.type === "content_block_start" && event.content_block.type === "text") {

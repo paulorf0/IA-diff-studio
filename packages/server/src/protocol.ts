@@ -10,7 +10,10 @@ const efforts = ["low", "medium", "high", "xhigh", "max"] as const;
 
 const approvalModes = ["ask", "auto"] as const;
 
+const rewindScopes = ["both", "conversation", "code"] as const;
+
 const sessionId = z.string().min(1);
+const messageId = z.string().min(1);
 const sessionIds = z.array(sessionId).min(1);
 
 const target = z.enum(["working", "staged", "unstaged"]);
@@ -49,6 +52,15 @@ export const requestSchema = z.discriminatedUnion("method", [
   z.object({ id: z.number(), method: z.literal("sessions.tag"), params: z.object({ sessions: sessionIds, tag: z.string().trim().min(1).max(40).nullable() }) }),
   z.object({ id: z.number(), method: z.literal("sessions.archive"), params: z.object({ sessions: sessionIds, archived: z.boolean() }) }),
   z.object({ id: z.number(), method: z.literal("sessions.duplicate"), params: z.object({ session: sessionId }) }),
+  /** Com `message`, a cópia vai até antes dessa mensagem. A cópia é aberta em seguida. */
+  z.object({ id: z.number(), method: z.literal("sessions.fork"), params: z.object({ session: sessionId, message: messageId.nullable() }) }),
+  z.object({ id: z.number(), method: z.literal("sessions.rewindPreview"), params: z.object({ session: sessionId, message: messageId }) }),
+  /** Volta a sessão aberta para antes da mensagem. */
+  z.object({
+    id: z.number(),
+    method: z.literal("sessions.rewind"),
+    params: z.object({ session: sessionId, message: messageId, restore: z.enum(rewindScopes) }),
+  }),
   z.object({ id: z.number(), method: z.literal("sessions.remove"), params: z.object({ sessions: sessionIds }) }),
 ]);
 
@@ -78,6 +90,9 @@ export type Results = {
   "sessions.archive": null;
   /** A cópia. */
   "sessions.duplicate": { session: string };
+  "sessions.fork": Restored;
+  "sessions.rewindPreview": RewindPreview;
+  "sessions.rewind": Restored & { skipped: number };
   "sessions.remove": null;
 };
 
@@ -88,8 +103,20 @@ export type AppState = {
   panels: PanelInfo[];
 };
 
+/** O que uma volta desfaz. */
+export type RewindScope = (typeof rewindScopes)[number];
+
+/** O que mudaria nos arquivos se o código voltasse. */
+export type RewindPreview =
+  | { type: "available"; files: string[]; additions: number; deletions: number }
+  | { type: "unavailable"; reason: string };
+
+/** A sessão que ficou aberta e o texto da mensagem retirada, para editar e enviar de novo. */
+export type Restored = { session: string; text: string | null };
+
 export type ChatItem =
-  | { type: "user"; text: string }
+  /** Sem `id` enquanto o Claude Code não a gravou. */
+  | { type: "user"; text: string; id?: string }
   | { type: "assistant"; text: string }
   | { type: "tool"; name: string; detail: string }
   | { type: "error"; text: string }

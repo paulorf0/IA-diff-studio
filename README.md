@@ -24,6 +24,10 @@ A aba **Sessões** mostra as conversas com o Claude deste computador, inclusive 
 continuar, buscar, renomear, etiquetar, duplicar, arquivar e remover. Várias podem trabalhar ao mesmo tempo.
 Para trocar de sessão sem sair do diff, clique no nome dela no topo do chat.
 
+No chat, o ícone de ramificação cria um fork: uma cópia da conversa, inteira ou até antes de uma mensagem. A seta de cada
+mensagem volta para antes dela, restaurando a conversa, o código ou os dois, como o `/rewind` do Claude Code. O código só
+volta no que o Claude alterou com as ferramentas de edição, não no que foi mudado por comandos do terminal.
+
 ## Plugins
 
 Os plugins ficam em `plugins/`; use `plugins/diff` como modelo.

@@ -1,8 +1,10 @@
 import path from "node:path";
 import type { SDKSessionInfo } from "@anthropic-ai/claude-agent-sdk";
-import { ClaudeService, listSdkModels, type ListModels, type Query } from "./claude.ts";
+import { ClaudeService, listSdkModels, type ListModels, type Query, type RewindFiles } from "./claude.ts";
 import { mapLimited } from "./concurrency.ts";
-import type { ChatItem, ClaudeAuth, ModelOption, SearchHit, SessionInfo, SessionPreview } from "./protocol.ts";
+import type {
+  ChatItem, ClaudeAuth, ModelOption, Restored, RewindPreview, RewindScope, SearchHit, SessionInfo, SessionPreview,
+} from "./protocol.ts";
 import { claudeSessionFiles, type SessionFiles } from "./session-files.ts";
 import { findExcerpt, toItems } from "./transcript.ts";
 
@@ -32,6 +34,7 @@ export type SessionsOptions = {
   apiKey?: string | undefined;
   query?: Query;
   listModels?: ListModels;
+  rewindFiles?: RewindFiles;
   files?: SessionFiles;
   /** A conversa aberta mudou. */
   onChat: () => void;
@@ -115,7 +118,7 @@ export class Sessions {
   async load(id: string): Promise<ClaudeService> {
     const cwd = this.folderOf(id);
     const live = this.#findLive(id);
-    if (live && live.status !== "idle" && live.status !== "answered") return live;
+    if (live && (live.resumeAt !== null || (live.status !== "idle" && live.status !== "answered"))) return live;
     const items = toItems(await this.#files.messages(id));
     const shown = { items: items.slice(-MAX_LOADED_ITEMS), omitted: Math.max(0, items.length - MAX_LOADED_ITEMS) };
     // A sessão pode ter continuado no terminal desde que foi usada aqui.
@@ -132,7 +135,7 @@ export class Sessions {
   async preview(id: string): Promise<SessionPreview> {
     this.#find(id);
     const live = this.#findLive(id);
-    if (live && live.status !== "idle") return { items: lastTurn(live.state.items), approvals: live.state.approvals };
+    if (live && (live.resumeAt !== null || live.status !== "idle")) return { items: lastTurn(live.state.items), approvals: live.state.approvals };
     return { items: lastTurn(toItems(await this.#files.messages(id))), approvals: [] };
   }
 
@@ -166,9 +169,54 @@ export class Sessions {
 
   async duplicate(id: string): Promise<string> {
     const { title } = this.#find(id);
-    const copy = await this.#files.duplicate(id, `${title} (cópia)`);
+    const copy = await this.#files.duplicate(id, `${title} (cópia)`, this.#findLive(id)?.resumeAt ?? null);
     await this.refresh();
     return copy;
+  }
+
+  /** Copia a conversa aberta, inteira ou até antes da mensagem, e abre a cópia. */
+  async fork(id: string, messageId: string | null): Promise<Restored> {
+    const session = this.#currentIf(id);
+    const root = this.#root;
+    const cut = messageId === null ? { previous: session.resumeAt, text: null } : await this.#cutBefore(id, messageId);
+    if (messageId !== null && cut.previous === null) {
+      const empty = this.#start(session.cwd);
+      this.enter(root, empty);
+      return { session: empty.id, text: cut.text };
+    }
+    if (messageId === null && session.state.running) throw new Error("espere o Claude terminar para criar o fork");
+    if (!session.isSaved) throw new Error("a conversa ainda não foi gravada; envie uma mensagem antes");
+    const copy = await this.#files.duplicate(id, `${this.#find(id).title.replace(/ \(fork\)$/, "")} (fork)`, cut.previous);
+    await this.refresh();
+    const loaded = await this.load(copy);
+    if (root !== this.#root) throw new Error("o fork foi criado, mas a pasta aberta mudou; abra-o pela lista de sessões");
+    this.enter(root, loaded);
+    return { session: copy, text: cut.text };
+  }
+
+  async previewRewind(id: string, messageId: string): Promise<RewindPreview> {
+    return this.#currentIf(id).previewRewind(messageId);
+  }
+
+  async rewind(id: string, messageId: string, restore: RewindScope): Promise<Restored & { skipped: number }> {
+    const session = this.#currentIf(id);
+    const { previous, text } = await this.#cutBefore(id, messageId);
+    const skipped = await session.rewind({ messageId, previous, restore });
+    return { session: session.id, text: restore === "code" ? null : text, skipped };
+  }
+
+  /** O que vem antes da mensagem na conversa gravada, ou `null` se ela for a primeira, e o texto dela. */
+  async #cutBefore(id: string, messageId: string): Promise<{ previous: string | null; text: string }> {
+    const messages = await this.#files.messages(id);
+    const index = messages.findIndex(({ uuid }) => uuid === messageId);
+    const [item] = index < 0 ? [] : toItems([messages[index]!]);
+    if (item?.type !== "user") throw new Error("essa mensagem não está mais na conversa gravada");
+    return { previous: messages[index - 1]?.uuid ?? null, text: item.text };
+  }
+
+  #currentIf(id: string): ClaudeService {
+    if (this.current.id !== id) throw new Error("a sessão aberta mudou; tente de novo");
+    return this.current;
   }
 
   async remove(ids: string[]): Promise<void> {
@@ -193,12 +241,13 @@ export class Sessions {
   }
 
   #start(cwd: string, saved?: { id: string; items: ChatItem[]; omitted: number }): ClaudeService {
-    const { apiKey, query } = this.#options;
+    const { apiKey, query, rewindFiles } = this.#options;
     const inherited = this.#openByRoot.get(this.#root)?.state;
     const session: ClaudeService = new ClaudeService({
       cwd,
       apiKey,
       ...(query ? { query } : {}),
+      ...(rewindFiles ? { rewindFiles } : {}),
       ...(saved ? { saved } : {}),
       listModels: this.#listModels,
       choice: inherited && { auth: inherited.auth, model: inherited.model, effort: inherited.effort, mode: inherited.mode },

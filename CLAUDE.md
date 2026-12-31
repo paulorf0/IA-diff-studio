@@ -42,6 +42,7 @@ ou alterar plugin, serviço, painel ou a API.
 | Todos os arquivos: árvore, filtro e editor | `packages/web/src/views/{FileTree,CodeEditor}.tsx`, `packages/web/src/tree.ts` |
 | Opções e funções comuns aos dois editores | `packages/web/src/editor.ts` |
 | Troca de repositório: painel e lista de recentes | `packages/web/src/{RepoPicker.tsx,recents.ts}` |
+| Voltar a conversa ou o código para antes de uma mensagem: diálogo | `packages/web/src/RewindDialog.tsx`; no servidor, `rewind` em `claude.ts` e `sessions.ts` |
 | Separação da lista de arquivos por projeto ou pasta | `packages/web/src/groups.ts` |
 | Pedido de aprovação do Claude | `packages/web/src/ApprovalCard.tsx` |
 | Aba Sessões: filtros, lista e seleção | `packages/web/src/views/SessionsView.tsx`; o painel da direita em `SessionDetail.tsx` |
@@ -64,6 +65,9 @@ ou alterar plugin, serviço, painel ou a API.
 - **Sessões:** a lista junta o que o Claude Code grava no computador, relido a cada 10 s, com as sessões usadas aqui, que têm
   um `ClaudeService` cada e continuam trabalhando quando outra é aberta. Sessão aberta em outro programa aparece como parada.
 - **Abrir sessão:** `sessions.open` carrega a conversa do disco e, se a pasta dela estiver fora da aberta, troca de repositório.
+- **Voltar e fork:** cada mensagem do usuário tem o `id` gravado pelo Claude Code. `sessions.rewind` restaura os arquivos pelo
+  `rewindFiles` do SDK e corta a conversa, que só muda no disco na próxima mensagem (`resumeSessionAt`). Voltar à primeira mensagem
+  começa outra sessão. `sessions.fork` copia a conversa e abre a cópia, que não consegue voltar o código das mensagens copiadas.
 - **Troca de repositório:** `repo.open` encerra o `Workspace` atual em `app.ts`, carrega os plugins no novo e só então envia o
   `state`. As sessões continuam, e cada repositório lembra a última aberta nele; os recentes ficam no `localStorage`.
 - **Pasta sem git:** `repo.open` responde `needsGit`; só com `create`, após o usuário confirmar, `GitRepo.create` cria o

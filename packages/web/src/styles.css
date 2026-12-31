@@ -242,6 +242,8 @@ textarea:disabled { background: var(--raised); }
 .message { margin: 0; padding: 8px 10px; border-radius: 6px; overflow-wrap: anywhere; }
 .message.user { background: var(--raised); white-space: pre-wrap; }
 .message.user code { font: 12px/18px var(--mono); color: var(--muted); }
+.message-actions { display: flex; justify-content: flex-end; gap: 2px; height: 22px; margin-top: 2px; }
+.message-actions .icon-button { height: 22px; }
 .message.tool { padding: 0 2px; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .message.tool + .message.tool { margin-top: -8px; }
 .message.error { border: 1px solid var(--warn-line); background: var(--warn); color: var(--warn-text); white-space: pre-wrap; }
@@ -343,6 +345,15 @@ textarea:disabled { background: var(--raised); }
 .session-dialog p { margin: 8px 0 16px; color: var(--muted); }
 .session-dialog p code { font: 13px var(--mono); color: var(--text); }
 .session-dialog input { width: 100%; margin: 12px 0; }
+.rewind-message { max-height: 96px; margin: 12px 0; padding: 8px 10px; border-radius: 6px; background: var(--raised); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rewind-files { margin: -8px 0 12px; padding-left: 18px; overflow-wrap: anywhere; font-size: 13px; }
+.rewind-files code { font: 13px var(--mono); }
+.rewind-options { display: grid; gap: 6px; margin: 0 0 14px; }
+.rewind-options button { padding: 8px 12px; border: 1px solid var(--line); border-radius: 5px; background: var(--bg); text-align: left; }
+.rewind-options button:hover { border-color: var(--accent); background: var(--selected); }
+.rewind-options button:disabled { border-color: var(--line); background: none; color: var(--muted); opacity: .6; }
+.rewind-options :is(b, small) { display: block; }
+.rewind-options small { color: var(--muted); }
 .session-dialog .link { margin-right: auto; }
 .known-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; }
 .switcher { width: min(640px, calc(100vw - 16px)); max-height: min(560px, calc(100vh - 80px)); margin: 104px auto auto; padding: 0; border: 1px solid var(--edge); border-radius: 6px; background: var(--bar); color: var(--text); box-shadow: 0 12px 40px #000a; }
