@@ -216,6 +216,8 @@ del { color: var(--del); text-decoration: none; }
 @container (max-width: 600px) { .split { display: none; } }
 .monaco-editor .diagonal-fill { background: #202326; }
 .monaco-editor .margin-view-overlays .line-numbers.commented-number { background: var(--selected); color: var(--accent); font-weight: 700; box-shadow: inset 3px 0 0 var(--accent); }
+.monaco-editor .open-line { cursor: pointer; background: var(--muted); mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 3.5H3v9.5h9.5V9M9.5 2.5h4v4M13.5 2.5L7.5 8.5'/%3E%3C/svg%3E") center / 14px no-repeat; }
+.monaco-editor .open-line:hover { background: var(--accent); }
 
 /* Comentários */
 .inset { position: absolute; z-index: 5; top: 0; left: 0; right: 30px; transform: translateY(-1000px); }

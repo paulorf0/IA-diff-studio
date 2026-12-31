@@ -27,13 +27,14 @@ export const omittedLabels: Record<OmittedReason, [icon: IconName, title: string
 
 type Content =
   | { type: "text"; text: string }
-  | { type: "diff"; original: string; modified: string }
+  /** `modified` é `null` quando o arquivo foi apagado. */
+  | { type: "diff"; original: string; modified: string | null }
   | { type: "omitted"; reason: OmittedReason };
 
 async function loadContent(connection: Connection, { path, mode }: Tab, target: DiffTarget): Promise<Content> {
   if (mode === "code") return connection.request("files.read", { path });
   const { original, modified, omitted } = await connection.request("git.file", { target, path });
-  return omitted ? { type: "omitted", reason: omitted } : { type: "diff", original: original ?? "", modified: modified ?? "" };
+  return omitted ? { type: "omitted", reason: omitted } : { type: "diff", original: original ?? "", modified };
 }
 
 type Props = {
@@ -44,10 +45,11 @@ type Props = {
   comments: Comment[];
   draft: Draft | null;
   onComment: (target: DiffTarget, path: string, lines: LineSelection) => void;
+  onOpenLine: (path: string, line: number) => void;
 };
 
 /** O arquivo da aba, como diff ou inteiro, com os comentários dele. */
-export function FileContent({ tab, target, revision, connection, comments, draft, onComment }: Props) {
+export function FileContent({ tab, target, revision, connection, comments, draft, onComment, onOpenLine }: Props) {
   const { path, mode } = tab;
   const loaded = useLoaded(`${mode === "code" ? mode : target}:${path}`, revision, () => loadContent(connection, tab, target));
 
@@ -56,6 +58,8 @@ export function FileContent({ tab, target, revision, connection, comments, draft
   const marks = useMemo(() => comments.filter(isShown), [comments, path, mode, target]);
   const hasLines = !loaded || ("value" in loaded && loaded.value.type !== "omitted");
   const inset = draft && hasLines && isShown(draft.comment) ? { lines: draft.comment.lines, content: draft.box } : null;
+
+  const openLine = (line: number) => onOpenLine(path, line);
 
   const renderContent = () => {
     if (!loaded) return <p className="empty">Carregando…</p>;
@@ -66,15 +70,20 @@ export function FileContent({ tab, target, revision, connection, comments, draft
       return <EmptyState icon={icon} title={title} text={text} />;
     }
     if (value.type === "text") {
-      return <CodeEditor path={path} text={value.text} marks={marks} inset={inset} onSelectLines={(lines) => onComment("working", path, lines)} />;
+      return (
+        <CodeEditor
+          path={path} text={value.text} marks={marks} inset={inset}
+          onSelectLines={(lines) => onComment("working", path, lines)} onOpenLine={openLine}
+        />
+      );
     }
     const [before, after] = versionLabels[target];
     return (
       <>
         <div className="versions"><span>Antes: {before}</span><span>Depois: {after}</span></div>
         <DiffEditor
-          path={path} original={value.original} modified={value.modified} marks={marks} inset={inset}
-          onSelectLines={(lines) => onComment(target, path, lines)}
+          path={path} original={value.original} modified={value.modified ?? ""} marks={marks} inset={inset}
+          onSelectLines={(lines) => onComment(target, path, lines)} onOpenLine={value.modified === null ? undefined : openLine}
         />
       </>
     );

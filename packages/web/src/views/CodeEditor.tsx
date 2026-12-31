@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { editorOptions, markLines, updateText, watchLineNumbers, type Inset, type LineMark, type LineSelection } from "../editor.ts";
+import { editorOptions, markLines, offerOpenLine, updateText, watchLineNumbers, type Inset, type LineMark, type LineSelection } from "../editor.ts";
 import { monaco } from "../monaco.ts";
 
 /** Abre espaço abaixo da linha e mantém `box` sobre ele. Devolve a função que desfaz. */
@@ -34,27 +34,31 @@ type Props = {
   text: string;
   /** Chamado ao clicar ou arrastar sobre os números das linhas. */
   onSelectLines: (selection: LineSelection) => void;
+  onOpenLine: (line: number) => void;
   /** Linhas comentadas. */
   marks: LineMark[];
   inset: Inset | null;
 };
 
 /** O arquivo inteiro, sem comparação. */
-export function CodeEditor({ path, text, onSelectLines, marks, inset }: Props) {
+export function CodeEditor({ path, text, onSelectLines, onOpenLine, marks, inset }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const insetBox = useRef<HTMLDivElement>(null);
   const editor = useRef<monaco.editor.IStandaloneCodeEditor>(null);
   const selectLines = useRef(onSelectLines);
+  const openLine = useRef(onOpenLine);
 
   useEffect(() => {
     selectLines.current = onSelectLines;
+    openLine.current = onOpenLine;
   });
 
   useEffect(() => {
     const model = monaco.editor.createModel(text, undefined, monaco.Uri.from({ scheme: "studio", authority: crypto.randomUUID(), path: `/${path}` }));
-    const instance = monaco.editor.create(container.current!, { ...editorOptions, model });
+    const instance = monaco.editor.create(container.current!, { ...editorOptions, glyphMargin: true, model });
     editor.current = instance;
     watchLineNumbers(instance, "modified", (lines) => selectLines.current(lines));
+    offerOpenLine(instance, (line) => openLine.current(line));
     return () => {
       instance.dispose();
       model.dispose();

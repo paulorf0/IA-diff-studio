@@ -18,6 +18,9 @@ projetos mostra o diff de cada um separado; em uma pasta sem git, o programa per
 Na aba **Arquivos**, ao lado de **Mudanças**, dá para abrir e comentar qualquer arquivo do projeto, mesmo sem mudanças.
 Os ignorados pelo git não aparecem.
 
+Para abrir o VS Code em uma linha, passe o mouse sobre ela e clique no ícone à esquerda do número, ou use o botão direito e
+**Abrir no VS Code**. No Linux, o comando `code` precisa funcionar no terminal.
+
 O botão **Comitar** pede o commit ao Claude ou cria um com o título e a mensagem que você escrever. Em uma pasta com vários
 projetos, cada um com mudanças tem o seu.
 

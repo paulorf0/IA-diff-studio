@@ -37,6 +37,7 @@ ou alterar plugin, serviço, painel ou a API.
 | Histórico de commits: leitura, filtros e contagens | `packages/server/src/history.ts` |
 | Pasta com vários projetos: junta os repositórios em um diff só | `packages/server/src/repo-group.ts` |
 | Detecção de mudanças por consulta periódica | `packages/server/src/watcher.ts` |
+| Abrir um arquivo no VS Code, na linha escolhida | `packages/server/src/vscode.ts`; o botão, `offerOpenLine` em `packages/web/src/editor.ts` |
 | Token, Host e Origin | `packages/server/src/security.ts` |
 | Layout e escolha da view por tipo de painel | `packages/web/src/App.tsx` |
 | Cliente WebSocket e estado da interface | `packages/web/src/connection.ts` |

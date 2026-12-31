@@ -35,6 +35,7 @@ type Props = {
   commands: AppState["commands"];
   onCommand: (id: string) => void;
   onAskClaude: () => void;
+  onOpenLine: (path: string, line: number) => void;
   onCommit: (request: CommitRequest) => void;
   /** Pedido de aprovação aberto; ocupa o lugar da lista de comentários. */
   approval: ReactNode;
@@ -88,7 +89,7 @@ export default function DiffView(props: Props) {
         {current ? (
           <FileContent
             tab={current} target={diff.target} revision={revision} connection={connection}
-            comments={comments} draft={draft} onComment={drafting.start}
+            comments={comments} draft={draft} onComment={drafting.start} onOpenLine={props.onOpenLine}
           />
         ) : (
           <EmptyState icon="check" title={emptyTitle} text={emptyText}>

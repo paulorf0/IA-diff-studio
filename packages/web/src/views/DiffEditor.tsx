@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { editorOptions, markLines, updateText, watchLineNumbers, type Inset, type LineMark, type LineSelection } from "../editor.ts";
+import { editorOptions, markLines, offerOpenLine, updateText, watchLineNumbers, type Inset, type LineMark, type LineSelection } from "../editor.ts";
 import { monaco } from "../monaco.ts";
 import { Resizer } from "../Resizer.tsx";
 
@@ -9,12 +9,27 @@ type Props = {
   modified: string;
   /** Chamado ao clicar ou arrastar sobre os números das linhas. */
   onSelectLines?: (selection: LineSelection) => void;
+  /** Recebe a linha do lado depois. Ausente quando o arquivo não pode ser aberto. */
+  onOpenLine?: ((line: number) => void) | undefined;
   /** Linhas comentadas. */
   marks?: LineMark[];
   inset?: Inset | null;
   /** Uma coluna só, com as linhas removidas acima das adicionadas. */
   unified?: boolean;
 };
+
+/** Linha do lado depois que corresponde a `line` do lado antes. */
+function toModifiedLine(changes: monaco.editor.ILineChange[], line: number): number {
+  let offset = 0;
+  for (const change of changes) {
+    const { originalStartLineNumber: start, originalEndLineNumber: end, modifiedStartLineNumber: newStart, modifiedEndLineNumber: newEnd } = change;
+    // O fim é 0 quando não há linhas desse lado; o início é, então, a linha anterior à mudança.
+    if (line < start || (end === 0 && line === start)) break;
+    if (line <= end) return newEnd === 0 ? Math.max(newStart, 1) : Math.min(newStart + line - start, newEnd);
+    offset = (newEnd || newStart) - (end || start);
+  }
+  return line + offset;
+}
 
 /** Última linha que começa na mesma altura que `top` ou acima dela. */
 function lineAtTop(editor: monaco.editor.ICodeEditor, top: number): number {
@@ -104,15 +119,17 @@ function placeInset(diffEditor: monaco.editor.IStandaloneDiffEditor, box: HTMLEl
   };
 }
 
-export default function DiffEditor({ path, original, modified, onSelectLines, marks, inset, unified = false }: Props) {
+export default function DiffEditor({ path, original, modified, onSelectLines, onOpenLine, marks, inset, unified = false }: Props) {
   const insetBox = useRef<HTMLDivElement>(null);
   const container = useRef<HTMLDivElement>(null);
   const before = useRef<HTMLDivElement>(null);
   const editor = useRef<monaco.editor.IStandaloneDiffEditor>(null);
   const selectLines = useRef(onSelectLines);
+  const openLine = useRef(onOpenLine);
 
   useEffect(() => {
     selectLines.current = onSelectLines;
+    openLine.current = onOpenLine;
   });
 
   useEffect(() => {
@@ -120,6 +137,8 @@ export default function DiffEditor({ path, original, modified, onSelectLines, ma
       ...editorOptions,
       hideUnchangedRegions: { enabled: true },
       renderSideBySide: !unified,
+      // O lado depois vem sem a margem do botão de abrir o VS Code.
+      glyphMargin: !unified,
       renderSideBySideInlineBreakpoint: 600,
       enableSplitViewResizing: false,
       // Com a barra horizontal em um lado só, os dois teriam alturas diferentes e o Monaco desalinharia os números.
@@ -172,6 +191,17 @@ export default function DiffEditor({ path, original, modified, onSelectLines, ma
     ];
     return () => collections.forEach((collection) => collection.clear());
   }, [marks, path, original, modified]);
+
+  const canOpen = onOpenLine !== undefined;
+  useEffect(() => {
+    if (!canOpen) return;
+    const instance = editor.current!;
+    const undo = [
+      offerOpenLine(instance.getOriginalEditor(), (line) => openLine.current?.(toModifiedLine(instance.getLineChanges() ?? [], line))),
+      offerOpenLine(instance.getModifiedEditor(), (line) => openLine.current?.(line)),
+    ];
+    return () => undo.forEach((run) => run());
+  }, [canOpen, path, unified]);
 
   const insetSide = inset?.lines.side;
   const insetLine = inset?.lines.endLine;

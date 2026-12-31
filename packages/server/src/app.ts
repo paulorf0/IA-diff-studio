@@ -16,6 +16,7 @@ import { describeFolder, openFolder } from "./repo-group.ts";
 import { isAuthorizedSocket, isLocalHost } from "./security.ts";
 import type { SessionFiles } from "./session-files.ts";
 import { isInside, Sessions } from "./sessions.ts";
+import { openInVsCode, type OpenEditor } from "./vscode.ts";
 import { watchRepo, type Watcher } from "./watcher.ts";
 
 export type AppOptions = {
@@ -26,6 +27,8 @@ export type AppOptions = {
   pollMs?: number;
   /** Para testes: substitui o Claude real. */
   claude?: { query?: Query; listModels?: ListModels; files?: SessionFiles; info?: ClaudeInfo };
+  /** Para testes: substitui o VS Code. */
+  openEditor?: OpenEditor;
 };
 
 /** O repositório aberto e o que depende dele. */
@@ -214,6 +217,14 @@ export async function startApp(options: AppOptions): Promise<App> {
     "git.file": (params) => current.repo.file(params),
     "files.list": () => current.repo.files(),
     "files.read": ({ path: filePath }) => current.repo.read(filePath),
+    "files.open": async ({ root, path: filePath, line }) => {
+      const { repo } = current;
+      if (root !== repo.root) throw new Error("o repositório aberto mudou; tente de novo");
+      // Recusa caminhos de fora do projeto e arquivos apagados.
+      await repo.read(filePath);
+      await (options.openEditor ?? openInVsCode)(path.join(repo.root, filePath), line);
+      return null;
+    },
     "git.discard": async ({ root, ...params }) => {
       const { repo, notifyChanged } = current;
       if (root !== repo.root) throw new Error("o repositório aberto mudou; confira o arquivo de novo");

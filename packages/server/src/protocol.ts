@@ -48,6 +48,7 @@ export const requestSchema = z.discriminatedUnion("method", [
   z.object({ id: z.number(), method: z.literal("git.file"), params: z.object({ target, path: z.string() }) }),
   z.object({ id: z.number(), method: z.literal("files.list"), params: z.object({}) }),
   z.object({ id: z.number(), method: z.literal("files.read"), params: z.object({ path: z.string() }) }),
+  z.object({ id: z.number(), method: z.literal("files.open"), params: z.object({ root: z.string(), path: z.string(), line: z.int().positive() }) }),
   z.object({ id: z.number(), method: z.literal("git.discard"), params: z.object({ root: z.string(), target, path: z.string() }) }),
   z.object({ id: z.number(), method: z.literal("git.diff"), params: z.object({ target }) }),
   z.object({
@@ -126,6 +127,7 @@ export type Results = {
   "git.file": FileVersions;
   "files.list": string[];
   "files.read": FileContent;
+  "files.open": null;
   "git.discard": null;
   "git.diff": Diff;
   "git.commit": null;

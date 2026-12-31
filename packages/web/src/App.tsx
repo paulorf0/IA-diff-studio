@@ -183,6 +183,7 @@ function Workspace({ app, chat, sessions, offline, connection, draft, onDraft, o
             commands={commands}
             onCommand={run}
             onAskClaude={askClaude}
+            onOpenLine={(path, line) => report(connection.request("files.open", { root, path, line }))}
             onCommit={(request) => {
               setCommitted(null);
               setCommitting(request);

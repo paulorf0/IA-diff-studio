@@ -37,6 +37,34 @@ export function watchLineNumbers(
   });
 }
 
+/** Põe na linha sob o mouse, e no menu do botão direito, a opção de abrir o VS Code nela. Devolve a função que desfaz. */
+export function offerOpenLine(editor: monaco.editor.IStandaloneCodeEditor, onOpen: (line: number) => void) {
+  const title = "Abrir no VS Code";
+  const button = editor.createDecorationsCollection();
+  const listeners = [
+    editor.onMouseMove(({ target: { position } }) => {
+      if (!position) return button.clear();
+      const line = position.lineNumber;
+      if (button.getRange(0)?.startLineNumber === line) return;
+      button.set([{ range: new monaco.Range(line, 1, line, 1), options: { glyphMarginClassName: "open-line", glyphMarginHoverMessage: { value: title } } }]);
+    }),
+    editor.onMouseLeave(() => button.clear()),
+    editor.onMouseDown(({ event, target }) => {
+      if (event.leftButton && target.type === monaco.editor.MouseTargetType.GUTTER_GLYPH_MARGIN) onOpen(target.position.lineNumber);
+    }),
+    editor.addAction({
+      id: "abrir-no-vscode",
+      label: title,
+      contextMenuGroupId: "navigation",
+      run: () => onOpen(editor.getPosition()?.lineNumber ?? 1),
+    }),
+  ];
+  return () => {
+    listeners.forEach((listener) => listener.dispose());
+    button.clear();
+  };
+}
+
 /** Se o código já mudou, não destaca: a linha não seria mais a comentada. */
 export function markLines(editor: monaco.editor.ICodeEditor, side: LineSelection["side"], marks: LineMark[]) {
   const model = editor.getModel();
