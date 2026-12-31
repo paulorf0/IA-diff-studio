@@ -1,6 +1,8 @@
 import { lazy, Suspense, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
-import type { AppState, ChatState, Restored, SessionInfo } from "@studio/server/protocol";
+import type { DiffTarget } from "@studio/plugin-api";
+import type { AppState, Change, ChatState, Restored, SessionInfo } from "@studio/server/protocol";
 import { ApprovalCard, showApproval } from "./ApprovalCard.tsx";
+import { BranchDialog } from "./BranchDialog.tsx";
 import { Chat, focusMessage } from "./Chat.tsx";
 import { buildPrompt, useComments, type Comment } from "./comments.ts";
 import { CommitDialog, type CommitRequest } from "./CommitDialog.tsx";
@@ -10,6 +12,7 @@ import { rememberRecent } from "./recents.ts";
 import { RepoPicker } from "./RepoPicker.tsx";
 import { SessionSwitcher } from "./SessionSwitcher.tsx";
 import { countSessions, isWorking, needsYou } from "./sessions.ts";
+import { nameOf } from "./tree.ts";
 import { HistoryView } from "./views/HistoryView.tsx";
 import { SessionsView } from "./views/SessionsView.tsx";
 import { TableView } from "./views/TableView.tsx";
@@ -73,7 +76,12 @@ function Workspace({ app, chat, sessions, offline, connection, draft, onDraft, o
   /** Sessão que recebeu comentários sem estar aberta. */
   const [sentTo, setSentTo] = useState<SessionInfo | null>(null);
   const [committing, setCommitting] = useState<CommitRequest | null>(null);
-  const [committed, setCommitted] = useState<{ repository: string; title: string } | null>(null);
+  /** Aviso do que acabou de ser feito. */
+  const [done, setDone] = useState<ReactNode>(null);
+  const [switchingBranch, setSwitchingBranch] = useState(false);
+  /** Recusas que ainda dá para desfazer, da mais antiga para a mais nova. */
+  const [discards, setDiscards] = useState<{ id: string; text: string }[]>([]);
+  const [discardShown, setDiscardShown] = useState(false);
   const { root, name, branch, projects } = app.repo;
   const gitProjects = projects.filter((project) => project.branch !== null).length;
   const branchLabel = branch ?? (gitProjects === 1 ? "1 projeto" : `${gitProjects} projetos`);
@@ -98,6 +106,23 @@ function Workspace({ app, chat, sessions, offline, connection, draft, onDraft, o
     setError(null);
     request.catch((reason: Error) => setError(reason.message));
   };
+  const lastDiscard = discards.at(-1);
+  const keepDiscard = (text: string) => ({ id }: { id: string }) => {
+    setDiscards((all) => [...all.slice(-19), { id, text }]);
+    setDiscardShown(true);
+  };
+  const discard = (target: DiffTarget, paths: string[]) => {
+    const isOne = paths.length === 1;
+    const what = isOne ? nameOf(paths[0]!) : `${paths.length} arquivos`;
+    const text = target === "staged" ? `${what} fora do stage.` : `Mudanças de ${what} recusadas.`;
+    return connection.request("git.discard", { root, target, paths }).then(keepDiscard(text));
+  };
+  const discardChange = (target: DiffTarget, path: string, change: Change) =>
+    report(connection.request("git.discardChange", { root, target, path, change }).then(keepDiscard(`Trecho de ${nameOf(path)} recusado.`)));
+  const undoDiscard = () => lastDiscard && report(connection.request("git.undoDiscard", { root, id: lastDiscard.id }).then(() => {
+    setDiscards((all) => all.filter(({ id }) => id !== lastDiscard.id));
+    setDiscardShown(discards.length > 1);
+  }));
   const run = (id: string) => report(connection.request("command", { id, args: null }));
   const askClaude = () => {
     setChatOpen(true);
@@ -185,9 +210,13 @@ function Workspace({ app, chat, sessions, offline, connection, draft, onDraft, o
             onAskClaude={askClaude}
             onOpenLine={(path, line) => report(connection.request("files.open", { root, path, line }))}
             onCommit={(request) => {
-              setCommitted(null);
+              setDone(null);
               setCommitting(request);
             }}
+            onDiscard={discard}
+            onDiscardChange={discardChange}
+            onUndoDiscard={lastDiscard ? undoDiscard : null}
+            report={report}
             approval={card}
           />
         </Suspense>
@@ -220,7 +249,9 @@ function Workspace({ app, chat, sessions, offline, connection, draft, onDraft, o
         {pickerOpen && (
           <RepoPicker currentRoot={root} connection={connection} onClose={() => setPickerOpen(false)} />
         )}
-        <span className="branch"><Icon name={branchIcon} />{branchLabel}</span>
+        <button className="branch" title="Trocar ou criar branch" aria-haspopup="dialog" disabled={offline} onClick={() => setSwitchingBranch(true)}>
+          <Icon name={branchIcon} />{branchLabel}<Icon name="down" size={12} />
+        </button>
         <nav aria-label="Painéis">
           {panels.slice(0, 1).map(panelTab)}
           <button aria-current={inSessions} onClick={showSessions}>
@@ -274,10 +305,17 @@ function Workspace({ app, chat, sessions, offline, connection, draft, onDraft, o
           <button className="icon-button" aria-label="Fechar aviso" onClick={() => setSentTo(null)}><Icon name="close" /></button>
         </p>
       )}
-      {committed && (
+      {discardShown && lastDiscard && (
         <p className="notice sent" role="status">
-          <Icon name="check" /><span>Commit criado em <b>{committed.repository}</b>: {committed.title}</span>
-          <button className="icon-button" aria-label="Fechar aviso" onClick={() => setCommitted(null)}><Icon name="close" /></button>
+          <Icon name="undo" /><span>{lastDiscard.text}</span>
+          <button className="button" disabled={offline} onClick={undoDiscard}>Desfazer</button>
+          <button className="icon-button" aria-label="Fechar aviso" onClick={() => setDiscardShown(false)}><Icon name="close" /></button>
+        </p>
+      )}
+      {done && (
+        <p className="notice sent" role="status">
+          <Icon name="check" /><span>{done}</span>
+          <button className="icon-button" aria-label="Fechar aviso" onClick={() => setDone(null)}><Icon name="close" /></button>
         </p>
       )}
       {problems.map((plugin) => (
@@ -304,7 +342,17 @@ function Workspace({ app, chat, sessions, offline, connection, draft, onDraft, o
           }}
           onCommitted={(repository, commitTitle) => {
             setCommitting(null);
-            setCommitted({ repository, title: commitTitle });
+            setDone(<>Commit criado em <b>{repository}</b>: {commitTitle}</>);
+          }}
+        />
+      )}
+      {switchingBranch && (
+        <BranchDialog
+          repo={app.repo} revision={panel?.revision ?? 0} connection={connection} offline={offline} working={working > 0}
+          onClose={() => setSwitchingBranch(false)}
+          onSwitched={(repository, name) => {
+            setSwitchingBranch(false);
+            setDone(<><b>{repository}</b> agora está na branch <b>{name}</b>.</>);
           }}
         />
       )}

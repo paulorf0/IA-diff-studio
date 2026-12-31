@@ -59,9 +59,9 @@ kbd { padding: 0 5px; border: 1px solid currentColor; border-radius: 4px; font: 
 .app { height: 100vh; display: flex; flex-direction: column; }
 .topbar { flex: none; display: flex; align-items: center; gap: 4px; min-height: 40px; padding: 0 8px; background: var(--bar); border-bottom: 1px solid var(--line); }
 .repo, .branch { display: flex; align-items: center; gap: 6px; padding: 0 8px; font-weight: 600; white-space: nowrap; }
-.repo { height: 28px; border: 0; border-radius: 5px; background: none; }
-.repo:hover { background: var(--selected); }
-.repo:disabled { background: none; color: var(--muted); }
+.repo, .topbar .branch { height: 28px; border: 0; border-radius: 5px; background: none; }
+:is(.repo, .topbar .branch):hover { background: var(--selected); }
+.repo:disabled, .topbar .branch:disabled { background: none; color: var(--muted); }
 .topbar .branch { font-size: 13px; font-weight: 400; color: var(--muted); }
 nav { flex: 1; display: flex; margin-left: 8px; }
 nav button { height: 40px; padding: 0 12px; border: 0; background: none; color: var(--muted); }
@@ -157,8 +157,9 @@ main { position: relative; flex: 1; min-height: 0; display: flex; }
 .segmented button + button { border-left: 1px solid var(--line); }
 .segmented button:hover, .segmented button[aria-pressed="true"] { background: var(--selected); }
 .segmented button[aria-pressed="true"] { color: var(--text); font-weight: 600; }
-.total { flex: none; display: flex; align-items: center; gap: 8px; margin: 0; padding: 8px 16px 6px; font-size: 12px; color: var(--muted); }
-.total .button { height: 24px; margin-left: auto; color: var(--text); }
+.total { flex: none; min-height: 38px; display: flex; align-items: center; gap: 8px; margin: 0; padding: 8px 16px 6px; font-size: 12px; color: var(--muted); }
+.total .button { height: 24px; color: var(--text); }
+.total .icon-button { height: 24px; }
 .picks { flex: none; display: flex; align-items: center; gap: 4px; height: 32px; padding: 0 10px 4px 16px; font-size: 13px; }
 .picks label { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .picks input { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
@@ -191,6 +192,9 @@ main { position: relative; flex: 1; min-height: 0; display: flex; }
 .path { flex: 1; min-width: 0; line-height: 17px; }
 .path > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .path small { font-size: 12px; color: var(--muted); }
+.reviewed { flex: none; display: flex; color: var(--accent); }
+.row[data-review="reviewed"] .path { opacity: .6; }
+.button.review[aria-pressed="true"] { border-color: var(--accent); background: var(--selected); }
 .gone { text-decoration: line-through; }
 .comment-count { flex: none; display: flex; align-items: center; gap: 3px; font-size: 12px; color: var(--accent); }
 .counts { flex: none; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -234,6 +238,11 @@ del { color: var(--del); text-decoration: none; }
 .monaco-editor .open-line:hover { background: var(--accent); }
 
 /* Comentários */
+.discard-change { position: absolute; z-index: 4; display: flex; gap: 4px; right: 48px; }
+.discard-change .button { height: 20px; padding: 0 8px; font-size: 12px; }
+.discard-change .button:only-child { border-color: var(--del); color: var(--del); }
+.discard-change .button:only-child:hover { background: var(--del-bg); }
+.discard-change[hidden] { display: none; }
 .inset { position: absolute; z-index: 5; top: 0; left: 0; right: 30px; transform: translateY(-1000px); }
 .comment { flex: none; padding: 10px 12px; border: solid var(--accent); border-width: 1px 0; background: var(--bar); }
 .comment label { display: block; font-size: 13px; font-weight: 600; }
@@ -487,6 +496,9 @@ textarea:disabled { background: var(--raised); }
 .switcher-body { max-height: inherit; display: flex; flex-direction: column; }
 .switcher-body > h2 { padding: 12px 12px 0; font-size: 14px; }
 .switcher-body > input { flex: none; height: 38px; margin: 10px; padding: 0 10px; border: 1px solid var(--edge); border-radius: 5px; background: var(--bg); }
+.switcher-body > select { flex: none; height: 32px; margin: 10px 10px 0; padding: 0 8px; border: 1px solid var(--edge); border-radius: 5px; background: var(--bg); }
+.switcher-body > .message { flex: none; margin: 0 10px 10px; }
+.switcher footer > small { padding: 4px; font-size: 12px; color: var(--muted); }
 .switcher-list { flex: 1; min-height: 0; overflow: auto; padding: 4px 8px; border-top: 1px solid var(--line); }
 .switcher-row { width: 100%; display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 0 10px; border: 0; border-radius: 5px; background: none; line-height: 17px; text-align: left; }
 .switcher footer { flex: none; display: flex; gap: 4px; padding: 4px 8px; border-top: 1px solid var(--line); }

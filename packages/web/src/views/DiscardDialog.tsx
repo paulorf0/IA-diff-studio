@@ -9,9 +9,9 @@ function describe(target: Diff["target"], files: DiffFile[]): string {
   if (target === "staged") return isOne ? "Ele sai do stage. O arquivo em disco não muda." : "Eles saem do stage. Os arquivos em disco não mudam.";
   const version = target === "working" ? "do último commit" : "do stage";
   const added = files.filter(({ status }) => status === "added").length;
-  if (added === 0) return `${isOne ? "Ele volta" : "Eles voltam"} à versão ${version}. Não dá para desfazer.`;
-  if (added === files.length) return `${isOne ? "É um arquivo novo e será apagado" : "São arquivos novos e serão apagados"}. Não dá para desfazer.`;
-  return `${added === 1 ? "1 arquivo novo será apagado" : `${added} arquivos novos serão apagados`}; o resto volta à versão ${version}. Não dá para desfazer.`;
+  if (added === 0) return `${isOne ? "Ele volta" : "Eles voltam"} à versão ${version}.`;
+  if (added === files.length) return `${isOne ? "É um arquivo novo e será apagado" : "São arquivos novos e serão apagados"}.`;
+  return `${added === 1 ? "1 arquivo novo será apagado" : `${added} arquivos novos serão apagados`}; o resto volta à versão ${version}.`;
 }
 
 type Props = {

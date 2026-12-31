@@ -1,9 +1,14 @@
 import { execFile } from "node:child_process";
-import { appendFile, lstat, mkdir, readFile, readlink, rm } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import { appendFile, lstat, mkdir, readFile, readlink, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Diff, DiffFile, DiffTarget, FileStatus, FileVersions, GitApi } from "@studio/plugin-api";
 import { mapLimited } from "./concurrency.ts";
+import { Discards, hashFile } from "./discards.ts";
 import { isTooBroad } from "./folders.ts";
+import { readIndex, writeIndex } from "./git-index.ts";
+import { revertChange, type Change } from "./revert-change.ts";
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const MAX_OUTPUT_BYTES = 256 * 1024 * 1024;
@@ -39,6 +44,8 @@ export type CommitOptions = {
   project: string | null;
   /** "staged" comita só o stage; "working", tudo que mudou. */
   target: "working" | "staged";
+  /** Só estes arquivos do diff do `target`; `null` inclui todos. */
+  paths: string[] | null;
   title: string;
   message: string;
 };
@@ -52,12 +59,18 @@ export interface Repo extends GitApi {
   files(): Promise<string[]>;
   /** Conteúdo atual de um arquivo de `files`. */
   read(path: string): Promise<FileContent>;
-  discard(options: { target: DiffTarget; paths: string[] }): Promise<void>;
+  /** Devolve o id da recusa, para `undoDiscard`. */
+  discard(options: { target: DiffTarget; paths: string[] }): Promise<string>;
+  discardChange(options: { target: DiffTarget; path: string; change: Change }): Promise<string>;
+  /** Recusa-se a desfazer se um dos arquivos mudou depois. */
+  undoDiscard(id: string): Promise<void>;
+  /** Um texto por arquivo, que muda quando o diff dele muda. */
+  signatures(options: { target: DiffTarget; paths: string[] }): Promise<Record<string, string>>;
   commit(options: CommitOptions): Promise<void>;
   fingerprint(): Promise<string>;
 }
 
-type GitOptions = { maxBuffer?: number; timeout?: number; env?: NodeJS.ProcessEnv; input?: string };
+type GitOptions = { maxBuffer?: number; timeout?: number; env?: NodeJS.ProcessEnv; input?: string | Buffer };
 
 export const runGit = (cwd: string, args: string[], options?: GitOptions): Promise<Buffer> =>
   runGitWithMessages(cwd, args, options).then(({ stdout }) => stdout);
@@ -88,6 +101,13 @@ export function runGitWithMessages(
 }
 
 export const splitNul = (output: Buffer) => output.toString("utf8").split("\0").slice(0, -1);
+
+/** Merge, rebase, cherry-pick ou revert esperando para ser concluído. */
+export async function inProgress(root: string): Promise<boolean> {
+  const states = ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply"];
+  const files = await runGit(root, ["rev-parse", ...states.flatMap((state) => ["--git-path", state])]);
+  return files.toString("utf8").split("\n").some((file) => file.trim() !== "" && existsSync(path.resolve(root, file.trim())));
+}
 
 const isBinary = (content: Buffer) => content.subarray(0, 8000).includes(0);
 
@@ -208,9 +228,11 @@ async function commitCurrentFiles(dir: string): Promise<void> {
 
 export class GitRepo implements Repo {
   readonly root: string;
+  readonly #discards: Discards;
 
   private constructor(root: string) {
     this.root = root;
+    this.#discards = new Discards(root);
   }
 
   static async find(dir: string): Promise<GitRepo | null> {
@@ -253,7 +275,7 @@ export class GitRepo implements Repo {
   }
 
   async diff({ target }: { target: DiffTarget }): Promise<Diff> {
-    const range = target === "unstaged" ? [] : target === "staged" ? ["--cached", await this.#base()] : [await this.#base()];
+    const range = await this.#range(target);
     const [tracked, untracked] = await Promise.all([
       this.#git(["diff", "--raw", "--numstat", "-z", "-M", "--no-ext-diff", "--no-textconv", ...range, "--"]),
       target === "staged" ? [] : this.#untracked(),
@@ -298,13 +320,10 @@ export class GitRepo implements Repo {
 
   /**
    * Desfaz as mudanças mostradas no diff do mesmo `target`. Em "staged", só tira do stage;
-   * nos outros, altera os arquivos em disco e não há como recuperar. Se um dos arquivos não puder ser recusado, nada muda.
+   * nos outros, altera os arquivos em disco. Se um dos arquivos não puder ser recusado, nada muda.
    */
-  async discard({ target, paths }: { target: DiffTarget; paths: string[] }): Promise<void> {
-    const changes = new Map((await this.diff({ target })).files.map((file) => [file.path, file]));
-    const files = [...new Set(paths)].map((filePath) => {
-      const file = changes.get(filePath);
-      if (!file) throw new Error(`"${filePath}" não está no diff`);
+  async discard({ target, paths }: { target: DiffTarget; paths: string[] }): Promise<string> {
+    const files = (await this.#changedFiles(target, paths)).map((file) => {
       const isNewPath = file.status === "added" || file.status === "renamed";
       return { ...file, isNewPath, previousPath: file.status === "added" ? null : file.oldPath ?? file.path };
     });
@@ -315,24 +334,84 @@ export class GitRepo implements Repo {
       if (folder) throw new Error(`"${folder.path}" é uma pasta ou outro repositório git; recuse pelo terminal`);
     }
 
-    const indexPaths = target !== "unstaged" ? files.flatMap((file) => [file.path, file.previousPath ?? file.path])
-      : files.filter(({ isNewPath }) => isNewPath).map((file) => file.path);
-    await this.#gitOnPaths(["reset", "-q"], indexPaths);
-    if (target === "staged") return;
+    const affected = files.flatMap((file) => [file.path, file.previousPath ?? file.path]);
+    return this.#discards.run(affected, { worktree: target !== "staged" }, async () => {
+      const indexPaths = target !== "unstaged" ? affected
+        : files.filter(({ isNewPath }) => isNewPath).map((file) => file.path);
+      await this.#gitOnPaths(["reset", "-q"], indexPaths);
+      if (target === "staged") return;
 
-    // Apaga todos antes de restaurar: o caminho antigo de um arquivo pode ser o novo de outro.
-    await mapLimited(files.filter(({ isNewPath }) => isNewPath), 32, (file) => rm(path.join(this.root, file.path), { force: true }));
-    const restored = await mapLimited(files, 32, async ({ status, previousPath }) => {
-      if (previousPath === null) return [];
-      // Um arquivo não rastreado pode ocupar o caminho antigo sem aparecer no diff; não o sobrescreve.
-      return status !== "modified" && await this.#stat(previousPath) ? [] : [previousPath];
+      // Apaga todos antes de restaurar: o caminho antigo de um arquivo pode ser o novo de outro.
+      await mapLimited(files.filter(({ isNewPath }) => isNewPath), 32, (file) => rm(path.join(this.root, file.path), { force: true }));
+      const restored = await mapLimited(files, 32, async ({ status, previousPath }) => {
+        if (previousPath === null) return [];
+        // Um arquivo não rastreado pode ocupar o caminho antigo sem aparecer no diff; não o sobrescreve.
+        return status !== "modified" && await this.#stat(previousPath) ? [] : [previousPath];
+      });
+      await this.#gitOnPaths(["restore", "--worktree"], restored.flat());
     });
-    await this.#gitOnPaths(["restore", "--worktree"], restored.flat());
   }
 
-  async commit({ project, target, title, message }: CommitOptions): Promise<void> {
+  /** Desfaz só um trecho do diff. Em "working", muda também o stage se ele estiver igual ao arquivo em disco. */
+  async discardChange({ target, path: filePath, change }: { target: DiffTarget; path: string; change: Change }): Promise<string> {
+    const [file] = await this.#changedFiles(target, [filePath]);
+    const full = path.join(this.root, filePath);
+    if (file!.status === "added" || file!.status === "deleted") throw new Error("recuse o arquivo inteiro: ele foi criado ou apagado");
+    if (target !== "staged" && !(await this.#stat(filePath))?.isFile()) throw new Error(`"${filePath}" não é um arquivo comum`);
+    const blob = (spec: string) => this.#git(["cat-file", "blob", spec]);
+    const oldPath = file!.oldPath ?? filePath;
+    const [original, modified] = await Promise.all([
+      blob(target === "unstaged" ? `:${oldPath}` : `${await this.#base()}:${oldPath}`),
+      target === "staged" ? blob(`:${filePath}`) : readFile(full),
+    ]);
+    const reverted = revertChange(original, modified, change);
+
+    return this.#discards.run([filePath], { worktree: target !== "staged" }, async () => {
+      if (target === "staged") {
+        const hash = (await runGit(this.root, ["hash-object", "-w", "--stdin"], { input: reverted })).toString("utf8").trim();
+        const [mode] = (await readIndex(this.root, [filePath])).get(filePath)![0]!.split(" ");
+        await this.#git(["update-index", "--cacheinfo", `${mode},${hash},${filePath}`]);
+        return;
+      }
+      const isStaged = target === "working" && await this.#git(["--literal-pathspecs", "diff", "--quiet", "--", filePath]).then(() => true, () => false);
+      await writeFile(full, reverted);
+      if (isStaged) await this.#gitOnPaths(["add", "-f"], [filePath]);
+    });
+  }
+
+  undoDiscard(id: string): Promise<void> {
+    return this.#discards.undo(id);
+  }
+
+  async signatures({ target, paths }: { target: DiffTarget; paths: string[] }): Promise<Record<string, string>> {
+    const listed = splitNul(await this.#git(["diff", "--raw", "--no-abbrev", "-z", "-M", ...await this.#range(target), "--"]));
+    const versions = new Map<string, string>();
+    for (let i = 0; i < listed.length; i++) {
+      const [, mode, original, modified, status] = listed[i]!.split(" ") as [string, string, string, string, string];
+      if (/^[RC]/.test(status)) i++;
+      versions.set(listed[++i]!, `${mode} ${original} ${target === "staged" ? modified : ""}`);
+    }
+    const signatures = await mapLimited(paths, 32, async (filePath) => [
+      filePath, `${versions.get(filePath) ?? ""} ${target === "staged" ? "" : await hashFile(path.join(this.root, filePath))}`,
+    ]);
+    return Object.fromEntries(signatures) as Record<string, string>;
+  }
+
+  async commit({ project, target, paths, title, message }: CommitOptions): Promise<void> {
     if (project !== null) throw new Error("a pasta aberta mudou; tente de novo");
     if ((await this.#git(["ls-files", "--unmerged", "-z"])).length > 0) throw new Error("há conflitos de merge; resolva-os antes de comitar");
+    const args = ["commit", "-q", "-m", title, ...(message.trim() === "" ? [] : ["-m", message])];
+    try {
+      await (paths === null ? this.#commitAll(target, args) : this.#commitPaths(target, paths, args));
+    } catch (error) {
+      if (/tell me who you are/i.test((error as Error).message)) {
+        throw new Error('o git não sabe quem você é; rode git config --global user.name "Seu nome" e git config --global user.email "seu@email"');
+      }
+      throw error;
+    }
+  }
+
+  async #commitAll(target: CommitOptions["target"], args: string[]): Promise<void> {
     const previousIndex = (await this.#git(["write-tree"])).toString("utf8").trim();
     try {
       if (target === "working") {
@@ -341,15 +420,32 @@ export class GitRepo implements Repo {
         await this.#git(["add", "-A", "--", ".", ...nested.map((name) => `:(exclude,literal)${name.slice(0, -1)}`)]);
       }
       if (await this.#git(["diff", "--cached", "--quiet"]).then(() => true, () => false)) throw new Error("não há nada para comitar");
-      await this.#git(["commit", "-q", "-m", title, ...(message.trim() === "" ? [] : ["-m", message])]);
+      await this.#git(args);
     } catch (error) {
       // Se um hook recusar o commit, o stage volta a ser o que era.
       if (target === "working") await this.#git(["read-tree", previousIndex]);
-      if (/tell me who you are/i.test((error as Error).message)) {
-        throw new Error('o git não sabe quem você é; rode git config --global user.name "Seu nome" e git config --global user.email "seu@email"');
-      }
       throw error;
     }
+  }
+
+  /** Monta o commit em um stage à parte, para o resto do que está no stage continuar lá. */
+  async #commitPaths(target: CommitOptions["target"], paths: string[], args: string[]): Promise<void> {
+    if (await inProgress(this.root)) throw new Error("há um merge ou rebase pela metade; comite tudo de uma vez");
+    const files = await this.#changedFiles(target, paths);
+    const nested = files.find((file) => file.path.endsWith("/"));
+    if (nested) throw new Error(`"${nested.path}" é outro repositório git; tire-o da seleção`);
+    const all = files.flatMap((file) => [file.path, file.oldPath ?? file.path]);
+    const indexFile = path.resolve(this.root, (await this.#git(["rev-parse", "--git-path", `studio-index-${randomUUID()}`])).toString("utf8").trim());
+    const env = { GIT_INDEX_FILE: indexFile };
+    try {
+      await runGit(this.root, ["read-tree", await this.#base()], { env });
+      if (target === "staged") await writeIndex(this.root, await readIndex(this.root, all), env);
+      else await this.#gitOnPaths(["add", "-A", "-f"], all, env);
+      await runGit(this.root, args, { env });
+    } finally {
+      await rm(indexFile, { force: true });
+    }
+    await this.#gitOnPaths(["reset", "-q"], all);
   }
 
   /** Muda sempre que o diff puder ter mudado: commit, stage ou conteúdo dos arquivos alterados. */
@@ -367,16 +463,28 @@ export class GitRepo implements Repo {
   }
 
   /** Os caminhos vão pela entrada padrão porque o Windows limita o tamanho do comando. */
-  async #gitOnPaths(args: string[], paths: string[]): Promise<void> {
+  async #gitOnPaths(args: string[], paths: string[], env: NodeJS.ProcessEnv = {}): Promise<void> {
     if (paths.length === 0) return;
-    await runGit(this.root, ["--literal-pathspecs", ...args, "--pathspec-from-file=-", "--pathspec-file-nul"], { input: [...new Set(paths)].join("\0") });
+    await runGit(this.root, ["--literal-pathspecs", ...args, "--pathspec-from-file=-", "--pathspec-file-nul"], { env, input: [...new Set(paths)].join("\0") });
   }
 
   async #changedFile(target: DiffTarget, filePath: string): Promise<DiffFile> {
-    const { files } = await this.diff({ target });
-    const file = files.find((item) => item.path === filePath);
-    if (!file) throw new Error(`"${filePath}" não está no diff`);
-    return file;
+    return (await this.#changedFiles(target, [filePath]))[0]!;
+  }
+
+  async #changedFiles(target: DiffTarget, paths: string[]): Promise<DiffFile[]> {
+    const changes = new Map((await this.diff({ target })).files.map((file) => [file.path, file]));
+    return [...new Set(paths)].map((filePath) => {
+      const file = changes.get(filePath);
+      if (!file) throw new Error(`"${filePath}" não está no diff`);
+      return file;
+    });
+  }
+
+  /** O que comparar em um `git diff` do `target`. */
+  async #range(target: DiffTarget): Promise<string[]> {
+    if (target === "unstaged") return [];
+    return target === "staged" ? ["--cached", await this.#base()] : [await this.#base()];
   }
 
   #stat(filePath: string) {

@@ -6,6 +6,7 @@ import type { CommitRequest } from "../CommitDialog.tsx";
 import { CreateGit } from "../CreateGit.tsx";
 import { groupFiles, type Group } from "../groups.ts";
 import { Icon } from "../Icon.tsx";
+import type { Reviews, ReviewStatus } from "../reviews.ts";
 import { DiscardDialog } from "./DiscardDialog.tsx";
 import { FolderButtons } from "./FolderButtons.tsx";
 import { Menu, type MenuItem } from "./Menu.tsx";
@@ -43,17 +44,18 @@ type FileItemProps = {
   /** É o arquivo aberto. */
   current: boolean;
   picked: boolean;
+  review: ReviewStatus;
   discardLabel: string;
   onClick: (event: MouseEvent) => void;
   onMenu: (event: MouseEvent) => void;
   onDiscard: () => void;
 };
 
-function FileItem({ file, prefix, comments, current, picked, discardLabel, onClick, onMenu, onDiscard }: FileItemProps) {
+function FileItem({ file, prefix, comments, current, picked, review, discardLabel, onClick, onMenu, onDiscard }: FileItemProps) {
   const slash = file.path.lastIndexOf("/") + 1;
   return (
     <li>
-      <div className="row" data-selected={current} data-picked={picked} onContextMenu={onMenu}>
+      <div className="row" data-selected={current} data-picked={picked} data-review={review} onContextMenu={onMenu}>
         <button
           className="select" data-path={file.path} aria-current={current} aria-pressed={picked}
           title={file.oldPath ? `${file.oldPath} → ${file.path}` : file.path} onClick={onClick}
@@ -63,6 +65,8 @@ function FileItem({ file, prefix, comments, current, picked, discardLabel, onCli
             <span className={file.status === "deleted" ? "gone" : undefined}>{file.path.slice(slash)}</span>
             <small>{file.path.slice(prefix.length, slash)}</small>
           </span>
+          {review === "reviewed" && <span className="reviewed" role="img" aria-label="Revisado" title="Revisado"><Icon name="check" size={14} /></span>}
+          {review === "changed" && <span className="reviewed" role="img" aria-label="Mudou depois da revisão" title="Mudou depois da sua revisão"><Icon name="dot" size={14} /></span>}
           {comments > 0 && <span className="comment-count" title="Comentários não enviados"><Icon name="comment" size={14} />{comments}</span>}
           <Counts additions={file.additions} deletions={file.deletions} />
         </button>
@@ -150,11 +154,14 @@ type Props = {
   onFilter: (commandId: string) => void;
   onSelect: (path: string) => void;
   onDiscard: (paths: string[]) => Promise<unknown>;
+  onUndoDiscard: (() => void) | null;
+  reviews: Reviews;
+  onReview: (paths: string[], isReviewed: boolean) => void;
   onCreateGit: (path: string) => Promise<unknown>;
   onCommit: (request: CommitRequest) => void;
 };
 
-export function FileList({ diff, repo, selected, comments, filters, offline, onFilter, onSelect, onDiscard, onCreateGit, onCommit }: Props) {
+export function FileList({ diff, repo, selected, comments, filters, offline, onFilter, onSelect, onDiscard, onUndoDiscard, reviews, onReview, onCreateGit, onCommit }: Props) {
   const { files, target } = diff;
   const [closed, setClosed] = useState<string[]>([]);
   const groups = groupFiles(repo, files);
@@ -181,11 +188,19 @@ export function FileList({ diff, repo, selected, comments, filters, offline, onF
     event.preventDefault();
     setMenu({ x: event.clientX, y: event.clientY, paths, open });
   };
+  const reviewItem = (paths: string[]): MenuItem => {
+    const isReviewed = paths.every((path) => reviews.statusOf(path) === "reviewed");
+    return { icon: "check", label: isReviewed ? "Tirar a marca de revisado" : "Marcar como revisado", onSelect: () => onReview(paths, isReviewed) };
+  };
   const menuItems = ({ paths, open }: NonNullable<typeof menu>): MenuItem[] => [
     ...(open === null ? [] : [{ icon: "file", label: "Abrir mudanças", onSelect: () => onSelect(open) } as const]),
+    reviewItem(paths),
+    ...(projectOf(paths) === undefined ? [] : [{
+      icon: "check", label: paths.length === 1 ? "Comitar este arquivo" : `Comitar ${paths.length} arquivos`, onSelect: () => commit(projectOf(paths)!, paths),
+    } as const]),
     { icon: "undo", label: discardLabel(paths), onSelect: () => setDiscarding(paths) },
     "separator",
-    { icon: "check", label: "Selecionar tudo", onSelect: picks.all },
+    { icon: "plus", label: "Selecionar tudo", onSelect: picks.all },
   ];
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a") {
@@ -201,7 +216,12 @@ export function FileList({ diff, repo, selected, comments, filters, offline, onF
       if (event.shiftKey) picks.extendTo(next, picks.has(from) ? undefined : from);
     }
   };
-  const commit = (project: string | null) => onCommit({ project, target: target === "staged" ? "staged" : "working" });
+  const commit = (project: string | null, paths: string[] | null = null) => onCommit({ project, target: target === "staged" ? "staged" : "working", paths });
+  const reviewed = files.filter(({ path }) => reviews.statusOf(path) === "reviewed").length;
+  /** `undefined` quando a seleção junta arquivos de projetos diferentes. */
+  const projectOf = (paths: string[]): string | null | undefined =>
+    (repo.projects.length === 0 ? null : repo.projects.find((project) => paths.every((path) => path.startsWith(`${project.path}/`)))?.path);
+  const pickedProject = projectOf(picks.paths);
   return (
     <>
       <div className="side-tools">
@@ -217,29 +237,41 @@ export function FileList({ diff, repo, selected, comments, filters, offline, onF
           onExpand={() => setClosed([])} onCollapse={() => setClosed(keys)}
         />
       </div>
-      {files.length === 0 ? <p className="total">Nenhum arquivo alterado.</p> : (
-        <p className="total">
-          {files.length === 1 ? "1 arquivo" : `${files.length} arquivos`}
-          <Counts additions={totalOf(files, "additions")} deletions={totalOf(files, "deletions")} />
-          {repo.projects.length === 0 && <button className="button" disabled={offline} onClick={() => commit(null)}>Comitar</button>}
-        </p>
-      )}
+      <p className="total">
+        {files.length === 0 ? "Nenhum arquivo alterado." : (
+          <>
+            {reviewed > 0 ? `${reviewed} de ${files.length} revisados` : files.length === 1 ? "1 arquivo" : `${files.length} arquivos`}
+            <Counts additions={totalOf(files, "additions")} deletions={totalOf(files, "deletions")} />
+          </>
+        )}
+        <span className="space" />
+        {onUndoDiscard && (
+          <button className="icon-button" aria-label="Desfazer a última recusa" title="Desfazer a última recusa" disabled={offline} onClick={onUndoDiscard}><Icon name="redo" /></button>
+        )}
+        {files.length > 0 && !hasMany && repo.projects.length === 0 && <button className="button" disabled={offline} onClick={() => commit(null)}>Comitar</button>}
+      </p>
       {files.length > 1 && (
         <div className="picks" onKeyDown={onKeyDown}>
-          <label title="Ctrl+clique seleciona vários; Shift+clique, um intervalo; Ctrl+A, tudo">
+          <label title={hasMany ? "Limpar seleção (Esc)" : "Ctrl+clique seleciona vários; Shift+clique, um intervalo; Ctrl+A, tudo"}>
             <input
               type="checkbox" checked={isAllPicked}
               ref={(input) => {
                 if (input) input.indeterminate = hasMany && !isAllPicked;
               }}
-              onChange={isAllPicked ? picks.clear : picks.all}
+              onChange={hasMany ? picks.clear : picks.all}
             />
             {hasMany ? `${picks.paths.length} selecionados` : "Selecionar tudo"}
           </label>
           {hasMany && (
             <>
-              <button className="button danger" disabled={offline} onClick={() => setDiscarding(picks.paths)}><Icon name="undo" />Recusar</button>
-              <button className="icon-button" aria-label="Limpar seleção" title="Limpar seleção (Esc)" onClick={picks.clear}><Icon name="close" /></button>
+              <button
+                className="button" disabled={offline || pickedProject === undefined}
+                title={pickedProject === undefined ? "Selecione arquivos de um projeto só" : undefined}
+                onClick={() => pickedProject !== undefined && commit(pickedProject, picks.paths)}
+              >
+                Comitar
+              </button>
+              <button className="button danger" disabled={offline} onClick={() => setDiscarding(picks.paths)}>Recusar</button>
             </>
           )}
         </div>
@@ -269,6 +301,7 @@ export function FileList({ diff, repo, selected, comments, filters, offline, onF
                       comments={comments.filter(({ path }) => path === file.path).length}
                       current={file === selected}
                       picked={picks.has(file.path)}
+                      review={reviews.statusOf(file.path)}
                       discardLabel={discardLabel(affectedBy(file.path))}
                       onClick={(event) => clickFile(event, file.path)}
                       onMenu={(event) => openMenu(event, affectedBy(file.path), file.path)}

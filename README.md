@@ -24,6 +24,12 @@ Para abrir o VS Code em uma linha, passe o mouse sobre ela e clique no ícone à
 O botão **Comitar** pede o commit ao Claude ou cria um com o título e a mensagem que você escrever. Em uma pasta com vários
 projetos, cada um com mudanças tem o seu.
 
+Na lista de mudanças, Ctrl+clique e Shift+clique selecionam vários arquivos, para comitar ou recusar só eles. Para recusar só um
+trecho, passe o mouse sobre ele no diff. Toda recusa pode ser desfeita pelo aviso que aparece, enquanto o arquivo não mudar de novo.
+
+**Marcar como revisado** ajuda a acompanhar um diff grande: a marca sai sozinha se o arquivo mudar. Para trocar ou criar uma
+branch, clique no nome da atual, no topo.
+
 ## Histórico
 
 A aba **Histórico** mostra os commits da pasta aberta em uma linha do tempo, com as branches e os merges. Em uma pasta com

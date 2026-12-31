@@ -1,6 +1,5 @@
-import { existsSync } from "node:fs";
-import path from "node:path";
-import { runGit, runGitWithMessages, splitNul } from "./git.ts";
+import { listedFiles, switchBranch, type SwitchTarget } from "./branches.ts";
+import { inProgress, runGit, runGitWithMessages, splitNul } from "./git.ts";
 import { parseHosting, type Hosting } from "./hosting.ts";
 
 /** Inclui o tempo de um login em outra janela e de um envio grande. */
@@ -56,8 +55,7 @@ type Upstream = { name: string; remote: string; ref: string };
 const read = (root: string, args: string[]) => runGit(root, args).then((output) => output.toString("utf8").trim(), () => null);
 
 function describeError(message: string): string {
-  const files = message.split("\n").filter((line) => line.startsWith("\t")).map((line) => line.trim()).slice(0, 5).join(", ");
-  if (/would be overwritten/i.test(message)) return `há mudanças não comitadas que o pull sobrescreveria (${files}); comite ou recuse antes`;
+  if (/would be overwritten/i.test(message)) return `há mudanças não comitadas que o pull sobrescreveria (${listedFiles(message)}); comite ou recuse antes`;
   if (/cannot rebase|cannot pull with rebase/i.test(message)) return "o rebase exige que não haja mudanças sem commit; comite ou recuse antes";
   if (/non-fast-forward|fetch first/i.test(message)) return "o remoto tem commits que você ainda não tem; faça o pull antes";
   if (/could not read (Username|Password)|Authentication failed|Permission denied \(|Host key verification failed|returned error: 40[13]/i.test(message)) {
@@ -118,13 +116,6 @@ function defaultRemote({ remotes, branch }: RemoteStatus): string {
   return remote;
 }
 
-/** Merge, rebase, cherry-pick ou revert esperando para ser concluído. */
-async function inProgress(root: string): Promise<boolean> {
-  const states = ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply"];
-  const files = await read(root, ["rev-parse", ...states.flatMap((state) => ["--git-path", state])]);
-  return (files ?? "").split("\n").some((file) => file !== "" && existsSync(path.resolve(root, file)));
-}
-
 /** Junta os dois lados ou, se não der, volta ao que era antes. */
 async function reconcile(root: string, strategy: PullStrategy): Promise<void> {
   try {
@@ -138,11 +129,11 @@ async function reconcile(root: string, strategy: PullStrategy): Promise<void> {
   }
 }
 
-/** Fetch, pull e push, um por vez em cada repositório. */
+/** Fetch, pull, push e troca de branch, um por vez em cada repositório. */
 export function createRemote() {
   const busy = new Set<string>();
   const exclusive = async <T>(root: string, action: () => Promise<T>): Promise<T> => {
-    if (busy.has(root)) throw new Error("já há um fetch, pull ou push em andamento neste repositório");
+    if (busy.has(root)) throw new Error("já há um fetch, pull, push ou troca de branch em andamento neste repositório");
     busy.add(root);
     try {
       return await action();
@@ -188,6 +179,8 @@ export function createRemote() {
       const target = main?.slice(prefix.length) ?? ["main", "master"].find((name) => branches.includes(name)) ?? null;
       return { ...hosting, branches, source, target };
     },
+
+    switchBranch: (root: string, to: SwitchTarget) => exclusive(root, () => switchBranch(root, to)),
 
     fetch: (root: string) => exclusive(root, () => run(root, ["fetch", "--all"])),
 

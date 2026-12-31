@@ -8,6 +8,7 @@ const shapes = {
   pencil: <path d="M3 13l.7-2.8 6.8-6.8 2.1 2.1-6.8 6.8z" />,
   trash: <path d="M3.5 4.5h9M6.5 4.5V3h3v1.5M5 4.5l.5 8.5h5l.5-8.5" />,
   undo: <path d="M6 3L3 6l3 3M3 6h6.5a3.5 3.5 0 0 1 0 7H6" />,
+  redo: <path d="M10 3l3 3-3 3M13 6H6.5a3.5 3.5 0 0 0 0 7H10" />,
   check: <path d="M3.5 8.5l3 3 6-7" />,
   clock: <><circle cx="8" cy="8" r="5.5" /><path d="M8 5v3.2l2 1.3" /></>,
   close: <path d="M4 4l8 8M12 4l-8 8" />,

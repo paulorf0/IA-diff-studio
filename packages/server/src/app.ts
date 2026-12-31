@@ -6,6 +6,7 @@ import type { Json } from "@studio/plugin-api";
 import fastifyStatic from "@fastify/static";
 import Fastify from "fastify";
 import { WebSocketServer, type WebSocket } from "ws";
+import { listBranches } from "./branches.ts";
 import type { ClaudeService, ListModels, Query } from "./claude.ts";
 import { claudeInfo, type ClaudeInfo } from "./claude-info.ts";
 import { listFolders } from "./folders.ts";
@@ -215,12 +216,14 @@ export async function startApp(options: AppOptions): Promise<App> {
   }
 
   /** Pelo `root`, recusa um pedido feito antes de uma troca de repositório. */
-  async function syncRemote<T>(root: string, project: string | null, action: (projectRoot: string) => Promise<T>): Promise<T> {
+  async function changeRepo<T>(root: string, action: (repo: Repo) => Promise<T>): Promise<T> {
     const { repo, notifyChanged } = current;
     if (root !== repo.root) throw new Error("o repositório aberto mudou; tente de novo");
-    // Mesmo com erro, o fetch pode ter trazido commits.
-    return action(await repo.projectRoot(project)).finally(notifyChanged);
+    // Mesmo com erro, algo pode ter mudado, como os commits que um fetch trouxe.
+    return action(repo).finally(notifyChanged);
   }
+  const syncRemote = <T>(root: string, project: string | null, action: (projectRoot: string) => Promise<T>) =>
+    changeRepo(root, async (repo) => action(await repo.projectRoot(project)));
 
   const handlers: { [M in Request["method"]]: (params: Extract<Request, { method: M }>["params"]) => Promise<Results[M]> } = {
     command: ({ id, args }) => current.host.execute(id, args as Json),
@@ -235,21 +238,14 @@ export async function startApp(options: AppOptions): Promise<App> {
       await (options.openEditor ?? openInVsCode)(path.join(repo.root, filePath), line);
       return null;
     },
-    "git.discard": async ({ root, ...params }) => {
-      const { repo, notifyChanged } = current;
-      if (root !== repo.root) throw new Error("o repositório aberto mudou; confira os arquivos de novo");
-      // Mesmo com erro, parte dos projetos pode ter mudado.
-      await repo.discard(params).finally(notifyChanged);
-      return null;
-    },
+    "git.discard": ({ root, ...params }) => changeRepo(root, async (repo) => ({ id: await repo.discard(params) })),
+    "git.discardChange": ({ root, ...params }) => changeRepo(root, async (repo) => ({ id: await repo.discardChange(params) })),
+    "git.undoDiscard": ({ root, id }) => changeRepo(root, async (repo) => (await repo.undoDiscard(id), null)),
+    "git.signatures": (params) => current.repo.signatures(params),
+    "git.branches": async ({ project }) => listBranches(await current.repo.projectRoot(project)),
+    "git.switch": async ({ root, project, to }) => (await syncRemote(root, project, (dir) => remote.switchBranch(dir, to)), null),
     "git.diff": (params) => current.repo.diff(params),
-    "git.commit": async ({ root, ...params }) => {
-      const { repo, notifyChanged } = current;
-      if (root !== repo.root) throw new Error("o repositório aberto mudou; tente de novo");
-      await repo.commit(params);
-      notifyChanged();
-      return null;
-    },
+    "git.commit": ({ root, ...params }) => changeRepo(root, async (repo) => (await repo.commit(params), null)),
     "history.list": async ({ project, ...params }) => history.list(await current.repo.projectRoot(project), params),
     "history.commit": async ({ project, hash }) => history.commit(await current.repo.projectRoot(project), hash),
     "history.file": async ({ project, ...params }) => history.file(await current.repo.projectRoot(project), params),

@@ -48,6 +48,11 @@ ou alterar serviço, painel ou a API.
 | Abas abertas e modo de cada uma | `packages/web/src/views/Tabs.tsx`; a barra do arquivo em `FileBar.tsx` |
 | Conteúdo da aba: carregamento, editor ou aviso | `packages/web/src/views/{FileContent,DiffEditor}.tsx` |
 | Painel lateral e lista de mudanças | `packages/web/src/views/{SidePanel,FileList}.tsx`; a seleção de vários em `usePicks.ts` e a recusa em `DiscardDialog.tsx` |
+| Recusa de um trecho do diff | `packages/web/src/discardChange.ts`; no servidor, `discardChange` em `git.ts` e `revert-change.ts` |
+| Desfazer uma recusa: cópias e conferência | `packages/server/src/discards.ts`; o aviso com o botão em `App.tsx` |
+| Marca de arquivo revisado | `packages/web/src/reviews.ts`; no servidor, `signatures` em `git.ts` |
+| Trocar e criar branch | `packages/server/src/branches.ts`; a tela em `packages/web/src/BranchDialog.tsx` |
+| Ler e gravar entradas do stage | `packages/server/src/git-index.ts` |
 | Todos os arquivos: árvore, filtro e editor | `packages/web/src/views/{FileTree,CodeEditor}.tsx`, `packages/web/src/tree.ts` |
 | Opções e funções comuns aos dois editores | `packages/web/src/editor.ts` |
 | Troca de repositório: painel e lista de recentes | `packages/web/src/{RepoPicker.tsx,recents.ts}` |
@@ -93,6 +98,10 @@ ou alterar serviço, painel ou a API.
   `state`. As sessões continuam, e cada repositório lembra a última aberta nele; os recentes ficam no `localStorage`.
 - **Pasta sem git:** `repo.open` responde `needsGit`; só com `create`, após o usuário confirmar, `GitRepo.create` cria o
   repositório com um primeiro commit. Se a pasta já tiver repositórios dentro, abre todos juntos, sem criar nada.
+- **Recusa:** antes de mudar algo, `Discards` copia os arquivos para `.git/studio-recusas` (as 20 últimas) e guarda as entradas do stage.
+  Desfazer é negado se um dos arquivos mudou depois. Os ids valem até trocar de repositório ou reiniciar; as cópias ficam no disco.
+- **Commit só de alguns arquivos:** é montado em um stage temporário (`GIT_INDEX_FILE`), e o resto do stage verdadeiro não muda.
+- **Revisados:** a marca fica no `localStorage` com a assinatura do diff do arquivo, conferida a cada `revision`; se mudar, deixa de valer.
 - **Comentários:** ficam no `sessionStorage` da aba até o envio; os escolhidos (um, alguns ou todos) saem em um só `claude.send`.
   Vão para a sessão aberta ou, por "Enviar para…", para outra, que recebe sem ser aberta. O caminho do arquivo segue a pasta dela.
 - **Modo de aprovação:** `ask` ou `auto` (`permissionMode` do SDK), por sessão; as novas herdam o da aberta. É a única opção que

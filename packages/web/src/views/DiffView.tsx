@@ -1,9 +1,10 @@
 import type { ReactNode } from "react";
 import type { Diff } from "@studio/plugin-api";
-import type { AppState, SessionInfo } from "@studio/server/protocol";
+import type { AppState, Change, SessionInfo } from "@studio/server/protocol";
 import { isAboutCurrentFile, type Comment, type useComments } from "../comments.ts";
 import type { CommitRequest } from "../CommitDialog.tsx";
 import type { Connection } from "../connection.ts";
+import { useReviews } from "../reviews.ts";
 import { CommentList } from "./CommentList.tsx";
 import { EmptyState } from "./EmptyState.tsx";
 import { FileBar } from "./FileBar.tsx";
@@ -37,6 +38,11 @@ type Props = {
   onAskClaude: () => void;
   onOpenLine: (path: string, line: number) => void;
   onCommit: (request: CommitRequest) => void;
+  onDiscard: (target: Diff["target"], paths: string[]) => Promise<unknown>;
+  onDiscardChange: (target: Diff["target"], path: string, change: Change) => void;
+  /** `null` quando não há recusa para desfazer. */
+  onUndoDiscard: (() => void) | null;
+  report: (request: Promise<unknown>) => void;
   /** Pedido de aprovação aberto; ocupa o lugar da lista de comentários. */
   approval: ReactNode;
 };
@@ -46,6 +52,7 @@ export default function DiffView(props: Props) {
   const { diff, repo, revision, connection, offline, commands, onCommand, approval } = props;
   const { comments, save, remove } = props.comments;
   const { tabs, current, select, open, close } = useTabs(diff.files);
+  const reviews = useReviews(repo.root, diff, revision, connection, offline);
   const { draft, ...drafting } = useDraft(save);
   const find = (path: string | undefined) => diff.files.find((file) => file.path === path);
 
@@ -66,6 +73,10 @@ export default function DiffView(props: Props) {
     if (draft && ids.includes(draft.comment.id)) drafting.close();
   };
   const isDraftUnreachable = draft && !find(draft.comment.path) && !tabs.some(({ path }) => path === draft.comment.path);
+  const change = find(current?.path);
+  const review = current ? reviews.statusOf(current.path) : null;
+  const toggleReview = (paths: string[], isReviewed: boolean) => (isReviewed ? reviews.unmark(paths) : props.report(reviews.mark(paths)));
+  const canDiscardChange = !offline && (change?.status === "modified" || change?.status === "renamed");
   const [emptyTitle, emptyText] = emptyLabels[diff.target];
 
   return (
@@ -74,13 +85,14 @@ export default function DiffView(props: Props) {
         open={props.filesOpen} onToggle={props.onToggleFiles}
         diff={diff} repo={repo} revision={revision} connection={connection} offline={offline} comments={comments}
         filters={filters} selected={current?.path} onFilter={onCommand} onOpen={open} onCommit={props.onCommit}
+        onDiscard={(paths) => props.onDiscard(diff.target, paths)} onUndoDiscard={props.onUndoDiscard} reviews={reviews} onReview={toggleReview}
       />
       <section className="file">
         {current && (
           <>
             <Tabs tabs={tabs} current={current} onSelect={select} onClose={close} />
             <FileBar
-              tab={current} change={find(current.path)} commands={commands.filter((command) => !isFilter(command))}
+              tab={current} change={change} review={review} offline={offline} onReview={() => toggleReview([current.path], review === "reviewed")} commands={commands.filter((command) => !isFilter(command))}
               onCommand={onCommand} onMode={(mode) => open(current.path, mode)}
             />
           </>
@@ -90,6 +102,7 @@ export default function DiffView(props: Props) {
           <FileContent
             tab={current} target={diff.target} revision={revision} connection={connection}
             comments={comments} draft={draft} onComment={drafting.start} onOpenLine={props.onOpenLine}
+            onDiscardChange={canDiscardChange ? (part) => props.onDiscardChange(diff.target, current.path, part) : undefined}
           />
         ) : (
           <EmptyState icon="check" title={emptyTitle} text={emptyText}>

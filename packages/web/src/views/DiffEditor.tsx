@@ -1,4 +1,6 @@
 import { useEffect, useRef } from "react";
+import type { Change } from "@studio/server/protocol";
+import { offerDiscardChange } from "../discardChange.ts";
 import { editorOptions, markLines, offerOpenLine, updateText, watchLineNumbers, type Inset, type LineMark, type LineSelection } from "../editor.ts";
 import { monaco } from "../monaco.ts";
 import { Resizer } from "../Resizer.tsx";
@@ -11,6 +13,7 @@ type Props = {
   onSelectLines?: (selection: LineSelection) => void;
   /** Recebe a linha do lado depois. Ausente quando o arquivo não pode ser aberto. */
   onOpenLine?: ((line: number) => void) | undefined;
+  onDiscardChange?: ((change: Change) => void) | undefined;
   /** Linhas comentadas. */
   marks?: LineMark[];
   inset?: Inset | null;
@@ -119,17 +122,19 @@ function placeInset(diffEditor: monaco.editor.IStandaloneDiffEditor, box: HTMLEl
   };
 }
 
-export default function DiffEditor({ path, original, modified, onSelectLines, onOpenLine, marks, inset, unified = false }: Props) {
+export default function DiffEditor({ path, original, modified, onSelectLines, onOpenLine, onDiscardChange, marks, inset, unified = false }: Props) {
   const insetBox = useRef<HTMLDivElement>(null);
   const container = useRef<HTMLDivElement>(null);
   const before = useRef<HTMLDivElement>(null);
   const editor = useRef<monaco.editor.IStandaloneDiffEditor>(null);
   const selectLines = useRef(onSelectLines);
   const openLine = useRef(onOpenLine);
+  const discardChange = useRef(onDiscardChange);
 
   useEffect(() => {
     selectLines.current = onSelectLines;
     openLine.current = onOpenLine;
+    discardChange.current = onDiscardChange;
   });
 
   useEffect(() => {
@@ -202,6 +207,11 @@ export default function DiffEditor({ path, original, modified, onSelectLines, on
     ];
     return () => undo.forEach((run) => run());
   }, [canOpen, path, unified]);
+
+  const canDiscard = onDiscardChange !== undefined;
+  useEffect(() => {
+    if (canDiscard) return offerDiscardChange(editor.current!, container.current!, (change) => discardChange.current?.(change));
+  }, [canDiscard, path, unified]);
 
   const insetSide = inset?.lines.side;
   const insetLine = inset?.lines.endLine;

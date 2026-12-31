@@ -1,6 +1,7 @@
 import type { CommandInfo, PanelInfo, PluginInfo } from "@studio/core";
 import type { Diff, FileVersions, Json } from "@studio/plugin-api";
 import { z } from "zod";
+import type { BranchList } from "./branches.ts";
 import type { FolderList } from "./folders.ts";
 import type { FileContent, RepoInfo } from "./git.ts";
 import type { CommitDetail, HistoryPage } from "./history.ts";
@@ -19,6 +20,8 @@ const messageId = z.string().min(1);
 const sessionIds = z.array(sessionId).min(1);
 
 const target = z.enum(["working", "staged", "unstaged"]);
+
+const changeSide = z.object({ start: z.int().min(0), lines: z.array(z.string()) });
 
 const project = z.string().nullable();
 const commitHash = z.string().regex(/^[0-9a-f]{40,64}$/);
@@ -44,6 +47,8 @@ const historyFilters = z.object({
 
 export type HistoryFilters = z.output<typeof historyFilters>;
 
+export type { BranchList, SwitchTarget } from "./branches.ts";
+export type { Change } from "./revert-change.ts";
 export type { HostingService } from "./hosting.ts";
 export type { MergeInfo, Outgoing, PullStrategy, RemoteStatus } from "./remote.ts";
 
@@ -54,6 +59,19 @@ export const requestSchema = z.discriminatedUnion("method", [
   z.object({ id: z.number(), method: z.literal("files.read"), params: z.object({ path: z.string() }) }),
   z.object({ id: z.number(), method: z.literal("files.open"), params: z.object({ root: z.string(), path: z.string(), line: z.int().positive() }) }),
   z.object({ id: z.number(), method: z.literal("git.discard"), params: z.object({ root: z.string(), target, paths: z.array(z.string()).min(1) }) }),
+  z.object({
+    id: z.number(),
+    method: z.literal("git.discardChange"),
+    params: z.object({ root: z.string(), target, path: z.string(), change: z.object({ before: changeSide, after: changeSide }) }),
+  }),
+  z.object({ id: z.number(), method: z.literal("git.undoDiscard"), params: z.object({ root: z.string(), id: z.string() }) }),
+  z.object({ id: z.number(), method: z.literal("git.signatures"), params: z.object({ target, paths: z.array(z.string()) }) }),
+  z.object({ id: z.number(), method: z.literal("git.branches"), params: z.object({ project }) }),
+  z.object({
+    id: z.number(),
+    method: z.literal("git.switch"),
+    params: z.object({ root: z.string(), project, to: z.object({ type: z.enum(["local", "remote", "new"]), name: z.string().trim().min(1) }) }),
+  }),
   z.object({ id: z.number(), method: z.literal("git.diff"), params: z.object({ target }) }),
   z.object({
     id: z.number(),
@@ -62,6 +80,7 @@ export const requestSchema = z.discriminatedUnion("method", [
       root: z.string(),
       project: z.string().nullable(),
       target: z.enum(["working", "staged"]),
+      paths: z.array(z.string()).min(1).nullable(),
       title: z.string().trim().min(1),
       message: z.string(),
     }),
@@ -143,7 +162,13 @@ export type Results = {
   "files.list": string[];
   "files.read": FileContent;
   "files.open": null;
-  "git.discard": null;
+  /** O id serve para `git.undoDiscard`. */
+  "git.discard": { id: string };
+  "git.discardChange": { id: string };
+  "git.undoDiscard": null;
+  "git.signatures": Record<string, string>;
+  "git.branches": BranchList;
+  "git.switch": null;
   "git.diff": Diff;
   "git.commit": null;
   "history.list": HistoryPage;

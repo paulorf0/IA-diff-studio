@@ -8,7 +8,12 @@ import { useLoaded } from "./useLoaded.ts";
 import { Counts, StatusBadge, totalOf } from "./views/FileList.tsx";
 
 /** `project` é a pasta do projeto, ou `null` quando a pasta aberta é o repositório. */
-export type CommitRequest = { project: string | null; target: "working" | "staged" };
+export type CommitRequest = {
+  project: string | null;
+  target: "working" | "staged";
+  /** Só estes arquivos; `null` inclui todos. */
+  paths: string[] | null;
+};
 
 const countFiles = (files: DiffFile[]) => (files.length === 1 ? "1 arquivo" : `${files.length} arquivos`);
 
@@ -32,7 +37,7 @@ type Props = {
 };
 
 export function CommitDialog({ request, repo, revision, connection, offline, sessionTitle, onSent, onCommitted, onClose }: Props) {
-  const { project } = request;
+  const { project, paths } = request;
   const [author, setAuthor] = useState<"claude" | "user">("claude");
   const [target, setTarget] = useState(request.target);
   const [title, setTitle] = useState("");
@@ -42,13 +47,15 @@ export function CommitDialog({ request, repo, revision, connection, offline, ses
   const { root } = repo;
   const name = project ?? repo.name;
   const branch = project === null ? repo.branch : repo.projects.find(({ path }) => path === project)?.branch;
-  const prompt = `Faça o commit das mudanças do repositório ${fullPath(root, project)}`;
+  const innerPath = (path: string) => (project === null ? path : path.slice(project.length + 1));
+  const prompt = paths === null ? `Faça o commit das mudanças do repositório ${fullPath(root, project)}`
+    : `Faça o commit só destes arquivos do repositório ${fullPath(root, project)}:\n${paths.map((path) => `- ${innerPath(path)}`).join("\n")}`;
 
   const loaded = useLoaded("commit", revision, async () => {
     const [working, staged] = await Promise.all((["working", "staged"] as const).map(async (option) => {
       const { files } = await connection.request("git.diff", { target: option });
       // Outros repositórios git dentro deste, com barra no fim, não entram no commit.
-      return files.filter(({ path }) => !path.endsWith("/") && (project === null || path.startsWith(`${project}/`)));
+      return files.filter(({ path }) => !path.endsWith("/") && (project === null || path.startsWith(`${project}/`)) && (paths === null || paths.includes(path)));
     }));
     return { working: working!, staged: staged! };
   });
@@ -68,7 +75,7 @@ export function CommitDialog({ request, repo, revision, connection, offline, ses
   const send = () => run(connection.request("claude.send", { text: prompt }), onSent);
   const commit = (event?: FormEvent) => {
     event?.preventDefault();
-    if (canCommit) run(connection.request("git.commit", { root, project, target, title, message }), () => onCommitted(name, title.trim()));
+    if (canCommit) run(connection.request("git.commit", { root, project, target, paths: paths && files.map(({ path }) => path), title, message }), () => onCommitted(name, title.trim()));
   };
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) commit();
@@ -115,7 +122,7 @@ export function CommitDialog({ request, repo, revision, connection, offline, ses
               </p>
               <ul>
                 {files.map(({ path, status }) => {
-                  const inner = project === null ? path : path.slice(project.length + 1);
+                  const inner = innerPath(path);
                   return <li key={path} title={inner}><StatusBadge status={status} /><span>{inner}</span></li>;
                 })}
               </ul>

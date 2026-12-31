@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import type { DiffTarget, FileVersions } from "@studio/plugin-api";
+import type { Change } from "@studio/server/protocol";
 import { isAboutCurrentFile, type Comment } from "../comments.ts";
 import type { Connection } from "../connection.ts";
 import type { LineSelection } from "../editor.ts";
@@ -46,10 +47,12 @@ type Props = {
   draft: Draft | null;
   onComment: (target: DiffTarget, path: string, lines: LineSelection) => void;
   onOpenLine: (path: string, line: number) => void;
+  /** Ausente quando não dá para recusar só um trecho. */
+  onDiscardChange: ((change: Change) => void) | undefined;
 };
 
 /** O arquivo da aba, como diff ou inteiro, com os comentários dele. */
-export function FileContent({ tab, target, revision, connection, comments, draft, onComment, onOpenLine }: Props) {
+export function FileContent({ tab, target, revision, connection, comments, draft, onComment, onOpenLine, onDiscardChange }: Props) {
   const { path, mode } = tab;
   const loaded = useLoaded(`${mode === "code" ? mode : target}:${path}`, revision, () => loadContent(connection, tab, target));
 
@@ -84,6 +87,7 @@ export function FileContent({ tab, target, revision, connection, comments, draft
         <DiffEditor
           path={path} original={value.original} modified={value.modified ?? ""} marks={marks} inset={inset}
           onSelectLines={(lines) => onComment(target, path, lines)} onOpenLine={value.modified === null ? undefined : openLine}
+          onDiscardChange={onDiscardChange}
         />
       </>
     );
