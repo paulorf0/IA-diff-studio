@@ -4,6 +4,7 @@ import { ApprovalCard } from "../ApprovalCard.tsx";
 import { ChatMessage } from "../Chat.tsx";
 import type { Connection } from "../connection.ts";
 import { Icon } from "../Icon.tsx";
+import { Resizer } from "../Resizer.tsx";
 import { resumeCommand, statusLabels } from "../sessions.ts";
 
 type Props = {
@@ -53,6 +54,7 @@ export function SessionDetail({ session, connection, offline, opening, report, o
 
   return (
     <aside className="session-detail" aria-label="Sessão escolhida">
+      <Resizer name="detail" label="Largura dos detalhes" edge="left" />
       <header>
         <div className="session-title">
           <h2>{title}</h2>

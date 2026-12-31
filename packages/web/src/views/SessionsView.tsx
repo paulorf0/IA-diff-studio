@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "re
 import type { SearchHit, SessionInfo } from "@studio/server/protocol";
 import type { Connection } from "../connection.ts";
 import { Icon, type IconName } from "../Icon.tsx";
+import { Resizer } from "../Resizer.tsx";
 import { RemoveDialog, TagDialog } from "../SessionDialogs.tsx";
 import {
   countSessions, describeTime, groupSessions, isStopped, isWorking, needsYou, resumeCommand, statusLabels, useNow,
@@ -210,20 +211,23 @@ export function SessionsView({ sessions, connection, offline, opening, report, o
 
   return (
     <div className="sessions">
-      <section className="session-filters" aria-label="Filtrar sessões">
-        <button className="button primary" disabled={offline} onClick={onCreate}><Icon name="plus" />Nova sessão</button>
-        <h2>Situação</h2>
-        {situations.map(({ id, label, icon }) =>
-          filterButton(id, icon, label, countWith({ situation: id }), id === situation, () => {
-            setSituation(id);
-            setMarked(null);
-          }))}
-        <h2>Repositórios</h2>
-        {filterButton("", "folder", "Todos", countRepo(null), repo === null, () => showRepo(null))}
-        {repos.map(([root, items]) => filterButton(`repo:${root}`, "folder", items[0]!.repo, countRepo(root), repo === root, () => showRepo(root), root))}
-        {tags.length > 0 && <h2>Etiquetas</h2>}
-        {tags.map((name) => filterButton(`tag:${name}`, "tag", name, countWith({ tag: name }), tag === name, () => setTag(tag === name ? null : name)))}
-      </section>
+      <div className="session-side">
+        <Resizer name="filters" label="Largura dos filtros" edge="right" />
+        <section className="session-filters" aria-label="Filtrar sessões">
+          <button className="button primary" disabled={offline} onClick={onCreate}><Icon name="plus" />Nova sessão</button>
+          <h2>Situação</h2>
+          {situations.map(({ id, label, icon }) =>
+            filterButton(id, icon, label, countWith({ situation: id }), id === situation, () => {
+              setSituation(id);
+              setMarked(null);
+            }))}
+          <h2>Repositórios</h2>
+          {filterButton("", "folder", "Todos", countRepo(null), repo === null, () => showRepo(null))}
+          {repos.map(([root, items]) => filterButton(`repo:${root}`, "folder", items[0]!.repo, countRepo(root), repo === root, () => showRepo(root), root))}
+          {tags.length > 0 && <h2>Etiquetas</h2>}
+          {tags.map((name) => filterButton(`tag:${name}`, "tag", name, countWith({ tag: name }), tag === name, () => setTag(tag === name ? null : name)))}
+        </section>
+      </div>
 
       <section className="session-main" aria-label="Sessões">
         {marked ? (
@@ -285,6 +289,7 @@ export function SessionsView({ sessions, connection, offline, opening, report, o
 
       {marked ? (
         <aside className="session-detail" aria-label="Sessões selecionadas">
+          <Resizer name="detail" label="Largura dos detalhes" edge="left" />
           <header><h2>{countSessions(markedSessions.length)} {markedSessions.length === 1 ? "selecionada" : "selecionadas"}</h2></header>
           <ul className="session-last">
             {markedSessions.map(({ id, title, repo: name }) => (

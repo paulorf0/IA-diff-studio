@@ -5,6 +5,7 @@ import type { Comment } from "../comments.ts";
 import { CreateGit } from "../CreateGit.tsx";
 import { groupFiles, type Group } from "../groups.ts";
 import { Icon } from "../Icon.tsx";
+import { Resizer } from "../Resizer.tsx";
 
 type Command = AppState["commands"][number];
 
@@ -157,6 +158,7 @@ export function FileList({ diff, repo, selected, comments, filters, offline, onF
   const toggle = (key: string) => setClosed(closed.includes(key) ? closed.filter((item) => item !== key) : [...closed, key]);
   return (
     <aside className="side" aria-label="Arquivos alterados">
+      <Resizer name="files" label="Largura da lista de arquivos" edge="right" />
       <h2>Mudanças {files.length > 0 && <span className="count">{files.length}</span>}</h2>
       {filters.length > 0 && (
         <div className="segmented" role="group" aria-label="Filtrar mudanças">

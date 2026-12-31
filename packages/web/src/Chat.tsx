@@ -4,6 +4,7 @@ import { approvalSubject, showApproval } from "./ApprovalCard.tsx";
 import { ClaudeOptions } from "./ClaudeOptions.tsx";
 import type { Connection } from "./connection.ts";
 import { Icon } from "./Icon.tsx";
+import { Resizer } from "./Resizer.tsx";
 import { TextView } from "./views/TextView.tsx";
 
 const MESSAGE_ID = "mensagem";
@@ -92,6 +93,7 @@ export function Chat({ chat, title, draft, offline, connection, onDraft, onSwitc
 
   return (
     <aside className="chat" aria-label="Conversa com o Claude">
+      <Resizer name="chat" label="Largura da conversa" edge="left" />
       <div className="chat-bar">
         <button className="chat-title" title={`${title}\nClique para trocar de sessão`} aria-haspopup="dialog" onClick={onSwitch}>
           <b>{title}</b><Icon name="down" size={12} />

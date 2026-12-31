@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { SessionInfo } from "@studio/server/protocol";
 import { describeLines, type Comment } from "../comments.ts";
 import { Icon } from "../Icon.tsx";
+import { Resizer } from "../Resizer.tsx";
 import { SessionSwitcher } from "../SessionSwitcher.tsx";
 
 const countComments = (count: number) => (count === 1 ? "1 comentário" : `${count} comentários`);
@@ -43,7 +44,8 @@ export function CommentList({ comments, sessions, currentId, offline, open, onTo
   const toggleLabel = open ? "Recolher comentários" : "Mostrar comentários";
 
   return (
-    <section className="comments" aria-label="Comentários não enviados">
+    <section className="comments" data-open={open} aria-label="Comentários não enviados">
+      {open && <Resizer name="comments" label="Altura dos comentários" edge="top" />}
       <div className="comments-bar">
         <button className="icon-button" aria-label={toggleLabel} title={toggleLabel} aria-expanded={open} onClick={onToggle}>
           <Icon name={open ? "down" : "up"} />

@@ -46,6 +46,7 @@ ou alterar plugin, serviço, painel ou a API.
 | Lista para escolher uma sessão: trocar ou receber comentários | `packages/web/src/SessionSwitcher.tsx` |
 | Grupos, horários e situações das sessões | `packages/web/src/sessions.ts` |
 | Cores e layout (só tema escuro) | `packages/web/src/styles.css`; as do editor em `monaco.ts` |
+| Alça para redimensionar painéis (limites no CSS de cada um) | `packages/web/src/Resizer.tsx` |
 | Comentários do diff: armazenamento e texto enviado ao Claude | `packages/web/src/comments.ts` |
 | Comentários do diff: formulário e lista | `packages/web/src/views/{CommentBox,CommentList}.tsx` |
 | Recursos e linguagens do Monaco | `packages/web/src/monaco.ts` |
