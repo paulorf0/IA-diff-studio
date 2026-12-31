@@ -21,6 +21,16 @@ Os ignorados pelo git não aparecem.
 O botão **Comitar** pede o commit ao Claude ou cria um com o título e a mensagem que você escrever. Em uma pasta com vários
 projetos, cada um com mudanças tem o seu.
 
+## Histórico
+
+A aba **Histórico** mostra os commits da pasta aberta em uma linha do tempo, com as branches e os merges. Em uma pasta com
+vários projetos, escolha na lateral qual ver. Clique em um commit para ver os detalhes e em um arquivo para ver o diff.
+
+Dá para pesquisar na mensagem, no autor e no hash, ou por um trecho de código adicionado ou removido, e filtrar por período,
+branch ou tag, autor, tipo (`feat`, `fix`…), pasta ou arquivo e merges. Clicar em uma barra do gráfico filtra por ela.
+
+Embaixo, pergunte ao Claude sobre o commit escolhido ou sobre os commits filtrados. A resposta sai na conversa ao lado.
+
 ## Sessões
 
 A aba **Sessões** mostra as conversas com o Claude deste computador, inclusive as abertas no terminal: dá para

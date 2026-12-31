@@ -12,7 +12,7 @@ export type CommitRequest = { project: string | null; target: "working" | "stage
 
 const countFiles = (files: DiffFile[]) => (files.length === 1 ? "1 arquivo" : `${files.length} arquivos`);
 
-function fullPath(root: string, project: string | null): string {
+export function fullPath(root: string, project: string | null): string {
   if (project === null) return root;
   const separator = root.includes("\\") ? "\\" : "/";
   return `${root.replace(/[\\/]$/, "")}${separator}${project.replaceAll("/", separator)}`;

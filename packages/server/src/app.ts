@@ -10,6 +10,7 @@ import type { ClaudeService, ListModels, Query } from "./claude.ts";
 import { claudeInfo, type ClaudeInfo } from "./claude-info.ts";
 import { listFolders } from "./folders.ts";
 import { GitRepo, type Repo } from "./git.ts";
+import { createHistory } from "./history.ts";
 import { requestSchema, WS_PROTOCOL, type AppState, type Request, type Results, type ServerMessage } from "./protocol.ts";
 import { describeFolder, openFolder } from "./repo-group.ts";
 import { isAuthorizedSocket, isLocalHost } from "./security.ts";
@@ -134,6 +135,7 @@ export async function startApp(options: AppOptions): Promise<App> {
     onList: scheduleSessions,
   });
   const info = options.claude?.info ?? claudeInfo;
+  const history = createHistory();
   const consultOptions = (resume = false) => sessions.current.consultOptions({ resume });
   const refreshSessions = () => sessions.refresh().catch(reportError);
   const sessionsTimer = setInterval(() => sockets.clients.size > 0 && void refreshSessions(), SESSIONS_POLL_MS);
@@ -227,6 +229,9 @@ export async function startApp(options: AppOptions): Promise<App> {
       notifyChanged();
       return null;
     },
+    "history.list": async ({ project, ...params }) => history.list(await current.repo.projectRoot(project), params),
+    "history.commit": async ({ project, hash }) => history.commit(await current.repo.projectRoot(project), hash),
+    "history.file": async ({ project, ...params }) => history.file(await current.repo.projectRoot(project), params),
     "folders.list": ({ path: dir }) => listFolders(dir === undefined ? path.dirname(current.repo.root) : dir),
     "repo.open": ({ path: dir, create = false }) => openRepo(dir, create),
     "project.create": async ({ root, path: project }) => {

@@ -3,6 +3,7 @@ import type { Diff, FileVersions, Json } from "@studio/plugin-api";
 import { z } from "zod";
 import type { FolderList } from "./folders.ts";
 import type { FileContent, RepoInfo } from "./git.ts";
+import type { CommitDetail, HistoryPage } from "./history.ts";
 import type { FolderStatus } from "./repo-group.ts";
 import type { Excerpt } from "./transcript.ts";
 
@@ -17,6 +18,30 @@ const messageId = z.string().min(1);
 const sessionIds = z.array(sessionId).min(1);
 
 const target = z.enum(["working", "staged", "unstaged"]);
+
+const project = z.string().nullable();
+const commitHash = z.string().regex(/^[0-9a-f]{40,64}$/);
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable();
+
+const historyFilters = z.object({
+  /** Todas as palavras precisam aparecer na mensagem, no autor ou no começo do hash. */
+  text: z.string(),
+  /** Trecho de código adicionado ou removido. */
+  code: z.string(),
+  /** E-mails em minúsculas; vazio inclui todos. */
+  authors: z.array(z.string()),
+  /** Tipos do Conventional Commits, como `feat`; vazio inclui todos. */
+  types: z.array(z.string()),
+  since: day,
+  until: day,
+  /** Pasta ou arquivo. */
+  path: z.string(),
+  /** `null` inclui todas as branches e tags. */
+  ref: z.string().regex(/^(HEAD|refs\/.+)$/).nullable(),
+  merges: z.enum(["all", "none", "only"]),
+});
+
+export type HistoryFilters = z.output<typeof historyFilters>;
 
 export const requestSchema = z.discriminatedUnion("method", [
   z.object({ id: z.number(), method: z.literal("command"), params: z.object({ id: z.string(), args: z.json() }) }),
@@ -36,6 +61,13 @@ export const requestSchema = z.discriminatedUnion("method", [
       message: z.string(),
     }),
   }),
+  z.object({
+    id: z.number(),
+    method: z.literal("history.list"),
+    params: z.object({ project, filters: historyFilters, limit: z.number().int().min(1).max(50_000) }),
+  }),
+  z.object({ id: z.number(), method: z.literal("history.commit"), params: z.object({ project, hash: commitHash }) }),
+  z.object({ id: z.number(), method: z.literal("history.file"), params: z.object({ project, hash: commitHash, path: z.string() }) }),
   z.object({ id: z.number(), method: z.literal("folders.list"), params: z.object({ path: z.string().min(1).nullable().optional() }) }),
   z.object({ id: z.number(), method: z.literal("repo.open"), params: z.object({ path: z.string().min(1), create: z.boolean().optional() }) }),
   z.object({ id: z.number(), method: z.literal("project.create"), params: z.object({ root: z.string(), path: z.string() }) }),
@@ -97,6 +129,9 @@ export type Results = {
   "git.discard": null;
   "git.diff": Diff;
   "git.commit": null;
+  "history.list": HistoryPage;
+  "history.commit": CommitDetail;
+  "history.file": FileVersions;
   "folders.list": FolderList;
   /** Com `needsGit`, nada foi aberto: a pasta não tem git e é preciso confirmar com `create`. */
   "repo.open": { needsGit: boolean };

@@ -46,6 +46,8 @@ export type CommitOptions = {
 export interface Repo extends GitApi {
   readonly root: string;
   info(): Promise<RepoInfo>;
+  /** Pasta de um dos `projects`, ou da raiz com `null` quando a pasta aberta é um repositório. */
+  projectRoot(project: string | null): Promise<string>;
   /** Caminhos dos arquivos em disco, com ou sem mudanças, menos os ignorados pelo git. */
   files(): Promise<string[]>;
   /** Conteúdo atual de um arquivo de `files`. */
@@ -55,31 +57,54 @@ export interface Repo extends GitApi {
   fingerprint(): Promise<string>;
 }
 
-function runGit(cwd: string, args: string[], maxBuffer = MAX_OUTPUT_BYTES): Promise<Buffer> {
+export function runGit(cwd: string, args: string[], { maxBuffer = MAX_OUTPUT_BYTES, timeout = 0 } = {}): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const child = execFile("git", args, {
       cwd,
       encoding: "buffer",
       maxBuffer,
+      timeout,
       windowsHide: true,
       // Sem isto, ler o status disputaria o lock do índice com outros comandos git.
       env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C" },
     }, (error, stdout, stderr) => {
       if (!error) resolve(stdout);
       else if (error.code === "ENOENT") reject(new Error("git não encontrado; instale-o e tente de novo"));
+      else if (error.killed && !error.code) reject(new Error("o git demorou demais para responder"));
       else reject(Object.assign(new Error(stderr.toString().trim() || error.message), { code: error.code }));
     });
     child.stdin?.end();
   });
 }
 
-const splitNul = (output: Buffer) => output.toString("utf8").split("\0").slice(0, -1);
+export const splitNul = (output: Buffer) => output.toString("utf8").split("\0").slice(0, -1);
 
 const isBinary = (content: Buffer) => content.subarray(0, 8000).includes(0);
 
 function toContent(buffer: Buffer): Content {
   if (isBinary(buffer)) return { omitted: "binary" };
   return { text: buffer.toString("utf8").replaceAll("\r\n", "\n") };
+}
+
+/** O lado ausente, `null`, é o de um arquivo que não existia ou foi apagado. */
+export function toVersions(original: Content, modified: Content): FileVersions {
+  for (const content of [original, modified]) {
+    if (content && "omitted" in content) return { original: null, modified: null, omitted: content.omitted };
+  }
+  const text = (content: Content) => (content && "text" in content ? content.text : null);
+  return { original: text(original), modified: text(modified), omitted: null };
+}
+
+/** Lê um arquivo guardado no git, como `HEAD:src/a.ts`. */
+export async function readBlob(root: string, spec: string): Promise<Content> {
+  try {
+    return toContent(await runGit(root, ["cat-file", "blob", spec], { maxBuffer: MAX_FILE_BYTES }));
+  } catch (error) {
+    if ((error as { code?: unknown }).code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return { omitted: "too-large" };
+    // Submódulos apontam para um commit de outro repositório, não para um blob.
+    if (/bad file|Not a valid object/i.test((error as Error).message)) return { omitted: "submodule" };
+    throw error;
+  }
 }
 
 function countLines(text: string): number {
@@ -212,6 +237,11 @@ export class GitRepo implements Repo {
     return { root: this.root, name: path.basename(this.root), branch: branch.toString("utf8").trim(), projects: [] };
   }
 
+  async projectRoot(project: string | null): Promise<string> {
+    if (project !== null) throw new Error("a pasta aberta mudou; tente de novo");
+    return this.root;
+  }
+
   async diff({ target }: { target: DiffTarget }): Promise<Diff> {
     const range = target === "unstaged" ? [] : target === "staged" ? ["--cached", await this.#base()] : [await this.#base()];
     const [tracked, untracked] = await Promise.all([
@@ -232,11 +262,7 @@ export class GitRepo implements Repo {
       file.status === "deleted" ? null
         : target === "staged" ? this.#blob(`:${file.path}`) : this.#worktreeFile(file.path),
     ]);
-    for (const content of [original, modified]) {
-      if (content && "omitted" in content) return { original: null, modified: null, omitted: content.omitted };
-    }
-    const text = (content: Content) => (content && "text" in content ? content.text : null);
-    return { original: text(original), modified: text(modified), omitted: null };
+    return toVersions(original, modified);
   }
 
   async files(): Promise<string[]> {
@@ -317,8 +343,8 @@ export class GitRepo implements Repo {
     return `${output.toString("utf8")}\n${stats.join(",")}`;
   }
 
-  #git(args: string[], maxBuffer?: number): Promise<Buffer> {
-    return runGit(this.root, args, maxBuffer);
+  #git(args: string[]): Promise<Buffer> {
+    return runGit(this.root, args);
   }
 
   async #changedFile(target: DiffTarget, filePath: string): Promise<DiffFile> {
@@ -348,15 +374,8 @@ export class GitRepo implements Repo {
     });
   }
 
-  async #blob(spec: string): Promise<Content> {
-    try {
-      return toContent(await this.#git(["cat-file", "blob", spec], MAX_FILE_BYTES));
-    } catch (error) {
-      if ((error as { code?: unknown }).code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return { omitted: "too-large" };
-      // Submódulos apontam para um commit de outro repositório, não para um blob.
-      if (/bad file|Not a valid object/i.test((error as Error).message)) return { omitted: "submodule" };
-      throw error;
-    }
+  #blob(spec: string): Promise<Content> {
+    return readBlob(this.root, spec);
   }
 
   async #worktreeFile(filePath: string): Promise<Content> {

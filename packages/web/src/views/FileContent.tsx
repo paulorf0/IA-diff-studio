@@ -19,7 +19,7 @@ const versionLabels: Record<DiffTarget, [before: string, after: string]> = {
   unstaged: ["stage", "arquivo atual"],
 };
 
-const omittedLabels: Record<OmittedReason, [icon: IconName, title: string, text: string]> = {
+export const omittedLabels: Record<OmittedReason, [icon: IconName, title: string, text: string]> = {
   binary: ["file", "Arquivo binário: sem visualização", "Só arquivos de texto podem ser mostrados."],
   "too-large": ["warning", "Arquivo grande demais: sem visualização", "O limite é 2 MB. Ele continua na lista e você pode falar dele no chat."],
   submodule: ["folder", "Submódulo git: sem visualização", "Abra o repositório do submódulo para ver o que mudou nele."],

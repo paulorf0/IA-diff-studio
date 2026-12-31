@@ -10,14 +10,16 @@ import { rememberRecent } from "./recents.ts";
 import { RepoPicker } from "./RepoPicker.tsx";
 import { SessionSwitcher } from "./SessionSwitcher.tsx";
 import { countSessions, isWorking, needsYou } from "./sessions.ts";
+import { HistoryView } from "./views/HistoryView.tsx";
 import { SessionsView } from "./views/SessionsView.tsx";
 import { TableView } from "./views/TableView.tsx";
 import { TextView } from "./views/TextView.tsx";
 
 const DiffView = lazy(() => import("./views/DiffView.tsx"));
 
-/** Aba que não vem de um plugin; os ids dos painéis sempre têm ponto. */
+/** Abas que não vêm de um plugin; os ids dos painéis sempre têm ponto. */
 const SESSIONS = "sessoes";
+const HISTORY = "historico";
 
 const pluginOf = (id: string) => id.split(".")[0];
 
@@ -85,6 +87,8 @@ function Workspace({ app, chat, sessions, offline, connection, draft, onDraft, o
   const problems = app.plugins.filter((plugin) => plugin.error);
   const approval = chat?.approvals[0];
   const inSessions = selected === SESSIONS;
+  const inHistory = selected === HISTORY;
+  const inPanel = !inSessions && !inHistory;
   const waiting = sessions?.filter(needsYou).length ?? 0;
   const working = sessions?.filter(isWorking).length ?? 0;
   const currentSession = sessions?.find(({ id }) => id === chat?.sessionId);
@@ -100,7 +104,8 @@ function Workspace({ app, chat, sessions, offline, connection, draft, onDraft, o
     requestAnimationFrame(focusMessage);
   };
   const showSession = () => {
-    setSelected(null);
+    // O histórico também tem a conversa ao lado.
+    setSelected((now) => (now === HISTORY ? now : null));
     askClaude();
   };
   const sendComments = async (list: Comment[], session?: SessionInfo) => {
@@ -119,6 +124,11 @@ function Workspace({ app, chat, sessions, offline, connection, draft, onDraft, o
   const createSession = () => {
     setSwitcherOpen(false);
     report(connection.request("sessions.create", {}).then(showSession));
+  };
+  const askAboutHistory = async (text: string, fresh: boolean) => {
+    if (fresh) await connection.request("sessions.create", {});
+    await connection.request("claude.send", { text });
+    setChatOpen(true);
   };
   const showSessions = () => {
     setSwitcherOpen(false);
@@ -141,6 +151,13 @@ function Workspace({ app, chat, sessions, offline, connection, draft, onDraft, o
         <SessionsView
           sessions={sessions} connection={connection} offline={offline} opening={opening} report={report}
           onOpen={openSession} onCreate={createSession}
+        />
+      );
+    }
+    if (inHistory) {
+      return (
+        <HistoryView
+          repo={app.repo} revision={panel?.revision ?? 0} connection={connection} offline={offline} approval={card} onAsk={askAboutHistory}
         />
       );
     }
@@ -190,7 +207,7 @@ function Workspace({ app, chat, sessions, offline, connection, draft, onDraft, o
   };
 
   const panelTab = (item: (typeof panels)[number]) => (
-    <button key={item.id} aria-current={!inSessions && item.id === panel?.id} onClick={() => setSelected(item.id)}>{item.title}</button>
+    <button key={item.id} aria-current={inPanel && item.id === panel?.id} onClick={() => setSelected(item.id)}>{item.title}</button>
   );
 
   return (
@@ -208,26 +225,27 @@ function Workspace({ app, chat, sessions, offline, connection, draft, onDraft, o
           <button aria-current={inSessions} onClick={showSessions}>
             Sessões{waiting > 0 && <span className="badge" aria-label={`${waiting} esperando você`}>{waiting}</span>}
           </button>
+          <button aria-current={inHistory} onClick={() => setSelected(HISTORY)}>Histórico</button>
           {panels.slice(1).map(panelTab)}
         </nav>
         <button
           className="toggle"
-          aria-pressed={!inSessions && filesOpen}
+          aria-pressed={inPanel && filesOpen}
           onClick={() => {
-            setFilesOpen(inSessions || !filesOpen);
-            if (inSessions) setSelected(null);
+            setFilesOpen(!inPanel || !filesOpen);
+            if (!inPanel) setSelected(null);
           }}
         >
           <Icon name="sidebar" />Arquivos
         </button>
         <button
           className="toggle"
-          aria-pressed={!inSessions && commentsOpen && comments.comments.length > 0}
+          aria-pressed={inPanel && commentsOpen && comments.comments.length > 0}
           disabled={comments.comments.length === 0}
           title={comments.comments.length === 0 ? "Clique no número de uma linha para comentar" : undefined}
           onClick={() => {
-            setCommentsOpen(inSessions || !commentsOpen);
-            if (inSessions) setSelected(null);
+            setCommentsOpen(!inPanel || !commentsOpen);
+            if (!inPanel) setSelected(null);
           }}
         >
           <Icon name="comment" />Comentários <span className="count">{comments.comments.length}</span>

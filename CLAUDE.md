@@ -34,6 +34,7 @@ ou alterar plugin, serviço, painel ou a API.
 | Todas as sessões: lista, troca, busca e arrumação | `packages/server/src/sessions.ts`; o acesso ao disco em `session-files.ts` |
 | Conversa gravada em disco → itens do chat, trecho da busca | `packages/server/src/transcript.ts` |
 | Leitura do diff e dos arquivos do projeto, e recusa de mudanças | `packages/server/src/git.ts` |
+| Histórico de commits: leitura, filtros e contagens | `packages/server/src/history.ts` |
 | Pasta com vários projetos: junta os repositórios em um diff só | `packages/server/src/repo-group.ts` |
 | Detecção de mudanças por consulta periódica | `packages/server/src/watcher.ts` |
 | Token, Host e Origin | `packages/server/src/security.ts` |
@@ -52,6 +53,9 @@ ou alterar plugin, serviço, painel ou a API.
 | Ação do Claude na conversa, expansível | `packages/web/src/ToolCard.tsx`; no servidor, `toolDetail` e `findTool` em `transcript.ts` |
 | Pedido de aprovação do Claude | `packages/web/src/ApprovalCard.tsx` |
 | Aba Sessões: filtros, lista e seleção | `packages/web/src/views/SessionsView.tsx`; o painel da direita em `SessionDetail.tsx` |
+| Aba Histórico: projeto, filtros, gráfico, lista e pergunta ao Claude | `packages/web/src/views/{HistoryView,HistoryFilters,HistoryChart,CommitList,HistoryAsk}.tsx` |
+| Commit escolhido e o diff de um arquivo dele | `packages/web/src/views/{CommitDetail,CommitFile}.tsx` |
+| Colunas das branches, barras por período e texto da pergunta | `packages/web/src/history.ts` |
 | Lista para escolher uma sessão: trocar ou receber comentários | `packages/web/src/SessionSwitcher.tsx` |
 | Grupos, horários e situações das sessões | `packages/web/src/sessions.ts` |
 | Cores e layout (só tema escuro) | `packages/web/src/styles.css`; as do editor em `monaco.ts` |
@@ -67,6 +71,8 @@ ou alterar plugin, serviço, painel ou a API.
 - **Conteúdo de um arquivo:** não vem no `state`; `FileContent` pede `git.file` quando o arquivo ou `revision` muda.
 - **Arquivo sem diff:** a aba "Arquivos" pede `files.list` e `files.read`, também a cada `revision`. Os ignorados pelo git ficam
   de fora, e `Repo.read` recusa caminhos que não estejam na lista.
+- **Histórico:** `history.list` é pedido a cada `revision`. O git filtra código, caminho, branch e merges; texto, autor, tipo e data são
+  filtrados em `history.ts` sobre a última leitura, que fica guardada até mudar um commit ou uma branch. Lê no máximo 50 mil commits.
 - **Chat:** `claude.send` entra na fila do `ClaudeService` da sessão aberta; cada mudança reenvia o `ChatState` inteiro.
 - **Ações do Claude:** o `ChatState` leva só o resumo e a situação de cada uma; o pedido e o resultado vêm por `sessions.tool`, ao expandir.
 - **Comandos (`/context`, `/usage`, `/compact`…):** vão como mensagem e o Claude Code responde. São tratados aqui só `/clear`, em

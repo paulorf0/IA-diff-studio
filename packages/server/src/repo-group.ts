@@ -53,6 +53,10 @@ async function openGroup(root: string): Promise<Repo | null> {
       });
       return { root, name: path.basename(root) || root, branch: null, projects };
     },
+    async projectRoot(project) {
+      if (project === null || !(await gitProjects()).includes(project)) throw new Error("escolha um projeto com git para ver o histórico");
+      return (await openProject(project)).root;
+    },
     async diff({ target }) {
       // Um repositório com problema não esconde os outros; o erro dele aparece em `info`.
       const files = await mapLimited(await gitProjects(), MAX_PARALLEL, async (project): Promise<DiffFile[]> => {

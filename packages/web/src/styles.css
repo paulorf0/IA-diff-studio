@@ -457,6 +457,88 @@ textarea:disabled { background: var(--raised); }
 .switcher-row > .icon { color: var(--muted); }
 .switcher-row b { display: block; }
 
+/* Histórico */
+.history { container: history / inline-size; display: flex; min-height: 0; }
+.history-work { flex: 1; min-width: 0; display: flex; }
+.history ul { margin: 0; padding: 0; list-style: none; }
+.history .session-bar .button[aria-pressed="true"], .history-presets .button[aria-pressed="true"] { background: var(--selected); }
+.history .session-filters > button[aria-pressed] { width: 100%; display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 8px; border: 0; border-radius: 5px; background: none; text-align: left; }
+.history .session-filters > button[aria-pressed]:hover, .history .session-filters > button[aria-pressed="true"] { background: var(--selected); }
+.history .session-filters > button[aria-pressed="true"] { font-weight: 600; }
+.history .session-filters > :is(input, select) { width: 100%; height: 30px; padding: 0 8px; border: 1px solid var(--edge); border-radius: 5px; background: var(--bg); font-size: 13px; }
+.history .session-filters > button small { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.history-clear { margin-top: 10px; }
+.history-presets { display: flex; flex-wrap: wrap; gap: 4px; }
+.history-presets .button { height: 26px; padding: 0 8px; }
+.history-dates { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.history-dates label { flex: 1 1 110px; min-width: 0; font-size: 12px; color: var(--muted); }
+.history-dates input { width: 100%; height: 30px; padding: 0 6px; border: 1px solid var(--edge); border-radius: 5px; background: var(--bg); font-size: 13px; color: var(--text); }
+.history-chart { flex: none; padding: 10px 12px 0; }
+.history-bars { display: flex; align-items: stretch; height: 56px; border-bottom: 1px solid var(--line); }
+.history-bars button { flex: 1 1 0; min-width: 0; max-width: 48px; display: flex; align-items: flex-end; padding: 0 1px; border: 0; background: none; }
+.history-bars button:hover:not(:disabled) { background: var(--selected); }
+.history-bars span { width: 100%; border-radius: 2px 2px 0 0; background: var(--accent); }
+.history-bars button:disabled span { background: var(--line); }
+.history-bars button[data-outside="true"] span { opacity: .35; }
+.history-chart p { display: flex; justify-content: space-between; gap: 8px; margin: 4px 0 0; font-size: 12px; color: var(--muted); }
+.history-total { flex: none; min-height: 18px; margin: 0; padding: 8px 12px 6px; border-bottom: 1px solid var(--line); font-size: 12px; line-height: 18px; color: var(--muted); }
+.history-list { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; padding: 0 8px 8px; }
+.history-list[aria-busy="true"] .commit-list { opacity: .6; }
+.history-more { align-self: center; margin-top: 10px; }
+.commit-list { flex: none; }
+.commit-day { display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 8px; font-size: 12px; color: var(--muted); }
+.commit-day::first-letter { text-transform: uppercase; }
+.commit-row { width: 100%; display: flex; align-items: center; gap: 10px; height: 46px; padding: 0 8px; border: 0; border-radius: 5px; background: none; line-height: 18px; text-align: left; }
+.commit-row:hover, .commit-row[aria-current="true"] { background: var(--selected); }
+.commit-text { flex: 1; min-width: 0; }
+.commit-text > span { display: flex; align-items: center; gap: 6px; }
+.commit-text b { min-width: 60px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }
+.commit-row[aria-current="true"] b { font-weight: 600; }
+.commit-text small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); }
+.commit-when { flex: none; display: flex; flex-direction: column; align-items: flex-end; font-size: 12px; color: var(--muted); }
+.commit-when code, .commit-detail code { font: 12px/18px var(--mono); }
+.ref { flex: 0 1 auto; min-width: 34px; max-width: 160px; }
+.ref > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ref[data-current="true"] { border-color: var(--accent); color: var(--accent); }
+.avatar { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 50%; color: #fff; font-size: 11px; font-weight: 600; }
+.graph { flex: none; overflow: hidden; fill: none; stroke-width: 2; }
+.graph [data-lane="0"] { --lane: #6cb0f5; }
+.graph [data-lane="1"] { --lane: #7fd091; }
+.graph [data-lane="2"] { --lane: #e6b35c; }
+.graph [data-lane="3"] { --lane: #c79bf0; }
+.graph [data-lane="4"] { --lane: #f49a92; }
+.graph [data-lane="5"] { --lane: #5fcfc9; }
+.graph path { stroke: var(--lane); }
+.graph circle { stroke: var(--lane); fill: var(--lane); }
+.graph circle[data-merge="true"] { fill: var(--bg); }
+.commit-list[data-filtered="true"] .graph path { stroke: var(--line); }
+.history-ask { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--line); background: var(--bar); }
+.history-ask > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.history-ask .segmented { margin: 0; }
+.history-ask .segmented button { white-space: nowrap; }
+.history-ask label { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.history-ask label input { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
+.history-ask > div > input { flex: 1; min-width: 0; height: 32px; padding: 0 10px; border: 1px solid var(--edge); border-radius: 5px; background: var(--bg); }
+.history-ask .button { height: 32px; }
+.commit-author { display: flex; align-items: center; gap: 10px; margin: 10px 0 0; font-size: 13px; }
+.commit-author > span:last-child { min-width: 0; line-height: 17px; }
+.commit-author :is(b, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.commit-author small { font-size: 12px; color: var(--muted); }
+.commit-detail .link { height: 22px; padding: 0 5px; color: var(--accent); }
+.commit-detail dd .icon-button { height: 20px; }
+.commit-detail .commit-refs { flex-wrap: wrap; }
+.commit-body { flex: 1; min-height: 0; overflow: auto; padding: 12px 8px; }
+.commit-body pre { margin: 0 8px 14px; font: 13px/20px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.commit-body h3 { display: flex; justify-content: space-between; padding: 0 8px 6px; font-size: 12px; color: var(--muted); }
+.commit-body p { margin: 0; padding: 0 8px 6px; font-size: 12px; color: var(--muted); }
+.history .approval { max-height: 50%; }
+@container history (max-width: 960px) {
+  .history-work { flex-direction: column; }
+  .history-work .session-main { min-height: 0; }
+  .history-work .session-detail { width: auto; height: 40%; border-top: 1px solid var(--line); border-left: 0; }
+  .history-work .session-detail .resizer { display: none; }
+}
+
 /* Painéis de plugins */
 .scroll { flex: 1; min-height: 0; overflow: auto; padding: 12px; }
 table { width: 100%; border-collapse: collapse; }
