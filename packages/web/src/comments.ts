@@ -27,11 +27,15 @@ function pathFrom(sessionRoot: string, repoRoot: string, path: string): string {
   return isInside ? full.slice(base.length) : full;
 }
 
-/** Só a referência: a IA lê o arquivo se precisar, e assim a mensagem gasta menos tokens. */
 export function buildPrompt(comments: Comment[], repoRoot: string, sessionRoot: string): string {
-  return comments.map(({ target, path, lines: { side, startLine, endLine }, text }) => {
+  return comments.map(({ target, path, lines: { side, startLine, endLine, code }, text }) => {
     const range = startLine === endLine ? startLine : `${startLine}-${endLine}`;
-    return `${pathFrom(sessionRoot, repoRoot, path)}:${range}${versionLabels[target][side]}\n${text}`;
+    const message = `${pathFrom(sessionRoot, repoRoot, path)}:${range}${versionLabels[target][side]}\n${text}`;
+    if (typeof code !== "string") return message;
+
+    const fenceLength = (code.match(/`{3,}/g) ?? []).reduce((length, ticks) => Math.max(length, ticks.length + 1), 3);
+    const fence = "`".repeat(fenceLength);
+    return `${message}\n\n${fence}\n${code}\n${fence}`;
   }).join("\n\n");
 }
 

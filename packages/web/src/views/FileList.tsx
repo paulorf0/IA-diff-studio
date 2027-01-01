@@ -147,6 +147,7 @@ function GroupTitle({ group, open, picked, offline, onClick, onMenu, onCommit }:
 type Props = {
   diff: Diff;
   repo: AppState["repo"];
+  project: string | null;
   selected: DiffFile | undefined;
   comments: Comment[];
   /** Comandos que trocam o `target` do diff. */
@@ -162,7 +163,7 @@ type Props = {
   onCommit: (request: CommitRequest) => void;
 };
 
-export function FileList({ diff, repo, selected, comments, filters, offline, onFilter, onSelect, onDiscard, onUndoDiscard, reviews, onReview, onCreateGit, onCommit }: Props) {
+export function FileList({ diff, repo, project, selected, comments, filters, offline, onFilter, onSelect, onDiscard, onUndoDiscard, reviews, onReview, onCreateGit, onCommit }: Props) {
   const { target } = diff;
   const [query, setQuery] = useState("");
   const [closed, setClosed] = useState<string[]>([]);
@@ -229,6 +230,22 @@ export function FileList({ diff, repo, selected, comments, filters, offline, onF
   const projectOf = (paths: string[]): string | null | undefined =>
     (repo.projects.length === 0 ? null : repo.projects.find((project) => paths.every((path) => path.startsWith(`${project.path}/`)))?.path);
   const pickedProject = projectOf(picks.paths);
+  const canCommitAll = files.length > 0 && (project !== null || (!hasMany && wanted === "" && repo.projects.length === 0));
+  const renderFiles = (group: Group) => group.files.map((file) => (
+    <FileItem
+      key={`${target}:${file.path}`}
+      file={file}
+      prefix={group.prefix}
+      comments={comments.filter(({ path }) => path === file.path).length}
+      current={file === selected}
+      picked={picks.has(file.path)}
+      review={reviews.statusOf(file.path)}
+      discardLabel={discardLabel(affectedBy(file.path))}
+      onClick={(event) => clickFile(event, file.path)}
+      onMenu={(event) => openMenu(event, affectedBy(file.path), file.path)}
+      onDiscard={() => setDiscarding(affectedBy(file.path))}
+    />
+  ));
   return (
     <>
       <div className="side-tools">
@@ -239,10 +256,12 @@ export function FileList({ diff, repo, selected, comments, filters, offline, onF
             ))}
           </div>
         )}
-        <FolderButtons
-          canExpand={keys.some((key) => closed.includes(key))} canCollapse={keys.some((key) => !closed.includes(key))}
-          onExpand={() => setClosed([])} onCollapse={() => setClosed(keys)}
-        />
+        {project === null && (
+          <FolderButtons
+            canExpand={keys.some((key) => closed.includes(key))} canCollapse={keys.some((key) => !closed.includes(key))}
+            onExpand={() => setClosed([])} onCollapse={() => setClosed(keys)}
+          />
+        )}
       </div>
       {(allGroups.length > 1 || query !== "") && (
         <div className="side-tools">
@@ -263,7 +282,11 @@ export function FileList({ diff, repo, selected, comments, filters, offline, onF
         {onUndoDiscard && (
           <button className="icon-button" aria-label="Desfazer a última recusa" title="Desfazer a última recusa" disabled={offline} onClick={onUndoDiscard}><Icon name="redo" /></button>
         )}
-        {files.length > 0 && !hasMany && wanted === "" && repo.projects.length === 0 && <button className="button" disabled={offline} onClick={() => commit(null)}>Comitar</button>}
+        {canCommitAll && (
+          <button className="button" aria-label={project === null ? undefined : `Comitar ${project}`} disabled={offline} onClick={() => commit(project)}>
+            Comitar
+          </button>
+        )}
       </p>
       {files.length > 1 && (
         <div className="picks" onKeyDown={onKeyDown}>
@@ -293,8 +316,12 @@ export function FileList({ diff, repo, selected, comments, filters, offline, onF
       )}
       <div className="files" onKeyDown={onKeyDown}>
         {groups.map((group) => {
-          const { key, name, prefix, plain, error } = group;
+          const { key, name, plain, error } = group;
           if (plain) return <PlainFolder key={key} name={name} offline={offline} onCreateGit={() => onCreateGit(key)} />;
+          if (project !== null) {
+            if (error) return <p key={key} className="message error">{error}</p>;
+            return <ul key={key}>{renderFiles(group)}</ul>;
+          }
           const open = !closed.includes(key);
           const inside = group.files.map((file) => file.path);
           return (
@@ -306,25 +333,7 @@ export function FileList({ diff, repo, selected, comments, filters, offline, onF
               />
               {open && error && <p className="message error">{error}</p>}
               {open && !error && group.files.length === 0 && <p className="nothing">Nada mudou.</p>}
-              {open && (
-                <ul>
-                  {group.files.map((file) => (
-                    <FileItem
-                      key={`${target}:${file.path}`}
-                      file={file}
-                      prefix={prefix}
-                      comments={comments.filter(({ path }) => path === file.path).length}
-                      current={file === selected}
-                      picked={picks.has(file.path)}
-                      review={reviews.statusOf(file.path)}
-                      discardLabel={discardLabel(affectedBy(file.path))}
-                      onClick={(event) => clickFile(event, file.path)}
-                      onMenu={(event) => openMenu(event, affectedBy(file.path), file.path)}
-                      onDiscard={() => setDiscarding(affectedBy(file.path))}
-                    />
-                  ))}
-                </ul>
-              )}
+              {open && <ul>{renderFiles(group)}</ul>}
             </section>
           );
         })}

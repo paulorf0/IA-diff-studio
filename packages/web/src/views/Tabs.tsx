@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { DiffFile } from "@studio/plugin-api";
+import { isProjectFile } from "../groups.ts";
 import { Icon } from "../Icon.tsx";
 import { nameOf } from "../tree.ts";
 
@@ -8,29 +9,34 @@ export type Mode = "diff" | "code";
 export type Tab = { path: string; mode: Mode };
 
 /** Sem nenhuma aba aberta, mostra a primeira mudança. Uma aba de diff some quando o arquivo sai de `changes`. */
-export function useTabs(changes: DiffFile[]) {
-  const [selected, setSelected] = useState<string | null>(null);
+export function useTabs(changes: DiffFile[], project: string | null) {
+  const [selections, setSelections] = useState(() => new Map<string | null, string | null>());
   const [opened, setOpened] = useState<Tab[]>([]);
 
-  const available = opened.filter(({ path, mode }) => mode === "code" || changes.some((file) => file.path === path));
-  const first: Tab | undefined = changes[0] && { path: changes[0].path, mode: "diff" };
+  const inProject = (path: string) => project === null || isProjectFile(path, project);
+  const selected = selections.get(project);
+  const select = (path: string | null, scope = project) => setSelections((all) => new Map(all).set(scope, path));
+  const available = opened.filter(({ path, mode }) => inProject(path) && (mode === "code" || changes.some((file) => file.path === path)));
+  const firstChange = changes.find(({ path }) => inProject(path));
+  const first: Tab | undefined = firstChange && { path: firstChange.path, mode: "diff" };
   const current = available.find(({ path }) => path === selected) ?? available[0] ?? first;
   const tabs = current && !available.includes(current) ? [...available, current] : available;
 
   return {
     tabs,
     current,
-    select: setSelected,
-    open: (path: string, mode: Mode) => {
-      const isOpen = opened.some((tab) => tab.path === path);
-      setOpened(isOpen ? opened.map((tab) => (tab.path === path ? { path, mode } : tab)) : [...opened, { path, mode }]);
-      setSelected(path);
+    select,
+    open: (path: string, mode: Mode, scope = project) => {
+      setOpened((all) => all.some((tab) => tab.path === path)
+        ? all.map((tab) => (tab.path === path ? { path, mode } : tab))
+        : [...all, { path, mode }]);
+      select(path, scope);
     },
     close: (path: string) => {
       const index = tabs.findIndex((tab) => tab.path === path);
       const rest = tabs.filter((tab) => tab.path !== path);
-      setOpened(rest);
-      if (path === current?.path) setSelected((rest[index] ?? rest[index - 1])?.path ?? null);
+      setOpened((all) => [...all.filter((tab) => !inProject(tab.path)), ...rest]);
+      if (path === current?.path) select((rest[index] ?? rest[index - 1])?.path ?? null);
     },
   };
 }

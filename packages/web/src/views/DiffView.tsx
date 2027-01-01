@@ -4,6 +4,7 @@ import type { AppState, Change, SessionInfo } from "@studio/server/protocol";
 import { isAboutCurrentFile, type Comment, type useComments } from "../comments.ts";
 import type { CommitRequest } from "../CommitDialog.tsx";
 import type { Connection } from "../connection.ts";
+import { isProjectFile } from "../groups.ts";
 import { useReviews } from "../reviews.ts";
 import { CommentList } from "./CommentList.tsx";
 import { EmptyState } from "./EmptyState.tsx";
@@ -22,6 +23,8 @@ const emptyLabels: Record<Diff["target"], [title: string, text: string]> = {
 type Props = {
   diff: Diff;
   repo: AppState["repo"];
+  project: AppState["repo"]["projects"][number] | undefined;
+  onOverview: () => void;
   revision: number;
   connection: Connection;
   offline: boolean;
@@ -50,12 +53,14 @@ type Props = {
 
 /** Junta a lista de arquivos, as abas, o conteúdo e os comentários; cada parte cuida do próprio estado. */
 export default function DiffView(props: Props) {
-  const { diff, repo, revision, connection, offline, commands, onCommand, approval } = props;
+  const { diff, repo, project, revision, connection, offline, commands, onCommand, approval, onOverview } = props;
   const { comments, save, remove } = props.comments;
-  const { tabs, current, select, open, close } = useTabs(diff.files);
+  const { tabs, current, select, open, close } = useTabs(diff.files, project?.path ?? null);
   const reviews = useReviews(repo.root, diff, revision, connection, offline);
   const { draft, ...drafting } = useDraft(save);
   const find = (path: string | undefined) => diff.files.find((file) => file.path === path);
+  const visibleDiff = project ? { ...diff, files: diff.files.filter(({ path }) => isProjectFile(path, project.path)) } : diff;
+  const visibleRepo = project ? { ...repo, projects: [project] } : repo;
 
   const targetOf = (id: string) => id.slice(id.indexOf(".") + 1);
   const isFilter = ({ id }: Props["commands"][number]) => targetOf(id) in emptyLabels;
@@ -65,8 +70,11 @@ export default function DiffView(props: Props) {
     const { path, target } = comment;
     const fitsCode = isAboutCurrentFile(comment);
     const isShown = fitsCode && current?.mode === "code" && current.path === path;
-    if (!isShown && find(path) && (target === diff.target || !fitsCode)) open(path, "diff");
-    else if (!isShown && fitsCode) open(path, "code");
+    const outsideProject = project !== undefined && !isProjectFile(path, project.path);
+    if (outsideProject) onOverview();
+    const tabProject = outsideProject ? null : project?.path ?? null;
+    if (!isShown && find(path) && (target === diff.target || !fitsCode)) open(path, "diff", tabProject);
+    else if (!isShown && fitsCode) open(path, "code", tabProject);
     drafting.edit(comment);
   };
   const removeComments = (ids: string[]) => {
@@ -84,7 +92,8 @@ export default function DiffView(props: Props) {
     <div className="diff">
       <SidePanel
         open={props.filesOpen} onToggle={props.onToggleFiles}
-        diff={diff} repo={repo} revision={revision} connection={connection} offline={offline} comments={comments}
+        diff={visibleDiff} repo={visibleRepo} project={project?.path ?? null}
+        revision={revision} connection={connection} offline={offline} comments={comments}
         filters={filters} selected={current?.path} onFilter={onCommand} onOpen={open} onCommit={props.onCommit}
         onDiscard={(paths) => props.onDiscard(diff.target, paths)} onUndoDiscard={props.onUndoDiscard} reviews={reviews} onReview={toggleReview}
       />

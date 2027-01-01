@@ -7,6 +7,7 @@ import { useLoaded } from "./useLoaded.ts";
 
 type Props = {
   repo: AppState["repo"];
+  targetProject: string | null;
   revision: number;
   connection: Connection;
   offline: boolean;
@@ -17,10 +18,10 @@ type Props = {
 };
 
 /** Troca de branch ou, com um nome que ainda não existe, cria uma. */
-export function BranchDialog({ repo, revision, connection, offline, working, onSwitched, onClose }: Props) {
+export function BranchDialog({ repo, targetProject, revision, connection, offline, working, onSwitched, onClose }: Props) {
   const { root, name, projects } = repo;
   const withGit = projects.filter(({ branch }) => branch !== null).map(({ path }) => path);
-  const [project, setProject] = useState(withGit[0] ?? null);
+  const [project, setProject] = useState(targetProject ?? withGit[0] ?? null);
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -29,6 +30,7 @@ export function BranchDialog({ repo, revision, connection, offline, working, onS
   useEffect(() => dialog.current!.showModal(), []);
   const loaded = useLoaded(`branches:${project}`, revision, () => connection.request("git.branches", { project }));
   const branches = loaded && "value" in loaded ? loaded.value : null;
+  const currentBranch = branches?.current ?? (project === null ? repo.branch : projects.find(({ path }) => path === project)?.branch);
   const problem = error ?? (loaded && "error" in loaded ? loaded.error : null);
 
   const wanted = normalize(query.trim());
@@ -56,7 +58,7 @@ export function BranchDialog({ repo, revision, connection, offline, working, onS
   };
   const choose = (type: "local" | "remote", branch: string) => (branch === branches?.current ? onClose() : run({ type, name: branch }));
   const chooseFirst = () => {
-    if (wanted === "") return;
+    if (blocked || wanted === "") return;
     const first = groups[0];
     if (first) choose(first.type, first.items[0]!.name);
     else if (canCreate) run({ type: "new", name: newName });
@@ -65,11 +67,15 @@ export function BranchDialog({ repo, revision, connection, offline, working, onS
   return (
     <dialog
       ref={dialog} className="switcher" aria-label="Trocar de branch" onClose={onClose}
-      onClick={(event) => event.target === event.currentTarget && onClose()}
+      onCancel={(event) => { if (busy) event.preventDefault(); }}
+      onClick={(event) => !busy && event.target === event.currentTarget && onClose()}
     >
       <div className="switcher-body">
-        <h2>Trocar de branch</h2>
-        {withGit.length > 0 && (
+        <div className="branch-dialog-heading">
+          <h2>Trocar de branch</h2>
+          <button className="icon-button" aria-label="Fechar" disabled={busy} onClick={onClose}><Icon name="close" /></button>
+        </div>
+        {targetProject === null && withGit.length > 0 ? (
           <select
             aria-label="Projeto" value={project ?? ""} disabled={busy}
             onChange={(event) => {
@@ -79,6 +85,10 @@ export function BranchDialog({ repo, revision, connection, offline, working, onS
           >
             {withGit.map((path) => <option key={path}>{path}</option>)}
           </select>
+        ) : (
+          <p className="branch-context">
+            <b>{project ?? name}</b>{currentBranch && <small>Branch atual: {currentBranch}</small>}
+          </p>
         )}
         <input
           autoFocus aria-label="Nome da branch" placeholder="Buscar ou digitar o nome de uma nova…" spellCheck={false} value={query}

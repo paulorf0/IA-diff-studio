@@ -13,13 +13,15 @@ export type Group = {
   files: DiffFile[];
 };
 
+export const isProjectFile = (path: string, project: string) => path.startsWith(`${project}/`);
+
 /** Separa por projeto ou, em um repositório só, pela primeira pasta do caminho. */
 export function groupFiles({ name, projects }: AppState["repo"], files: DiffFile[]): Group[] {
   if (projects.length > 0) {
     return projects.map(({ path, branch, error }) => ({
       key: path, name: path, prefix: `${path}/`, branch, error,
       plain: branch === null && error === null,
-      files: files.filter((file) => file.path.startsWith(`${path}/`)),
+      files: files.filter((file) => isProjectFile(file.path, path)),
     }));
   }
   const folders = Map.groupBy(files, (file) => file.path.slice(0, file.path.indexOf("/") + 1));

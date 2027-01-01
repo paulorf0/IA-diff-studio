@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { DiffFile } from "@studio/plugin-api";
 import type { AppState } from "@studio/server/protocol";
 import type { Connection } from "../connection.ts";
+import { isProjectFile } from "../groups.ts";
 import { Icon } from "../Icon.tsx";
 import { buildTree, foldersIn, nameOf, parentsOf, searchFiles, type Folder } from "../tree.ts";
 import { useLoaded } from "../useLoaded.ts";
@@ -15,6 +16,7 @@ type Props = {
   /** Está à mostra. */
   active: boolean;
   repo: AppState["repo"];
+  project: string | null;
   revision: number;
   connection: Connection;
   offline: boolean;
@@ -25,11 +27,16 @@ type Props = {
 };
 
 /** Todos os arquivos do projeto, com ou sem mudanças. */
-export function FileTree({ active, repo, revision, connection, offline, changes, selected, onSelect, onCreateGit }: Props) {
+export function FileTree({ active, repo, project, revision, connection, offline, changes, selected, onSelect, onCreateGit }: Props) {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const loaded = useLoaded("files", revision, () => connection.request("files.list", {}));
-  const paths = loaded && "value" in loaded ? loaded.value : NO_FILES;
+  const allPaths = loaded && "value" in loaded ? loaded.value : NO_FILES;
+  const prefix = project === null ? "" : `${project}/`;
+  const paths = useMemo(
+    () => project === null ? allPaths : allPaths.filter((path) => isProjectFile(path, project)).map((path) => path.slice(prefix.length)),
+    [allPaths, project, prefix],
+  );
   const tree = useMemo(() => buildTree(paths), [paths]);
   const folders = useMemo(() => foldersIn(tree), [tree]);
   const statuses = useMemo(() => new Map(changes.map(({ path, status }) => [path, status])), [changes]);
@@ -37,16 +44,17 @@ export function FileTree({ active, repo, revision, connection, offline, changes,
   const found = useMemo(() => (search === "" ? [] : searchFiles(paths, search)), [paths, search]);
 
   useEffect(() => {
-    if (active && selected !== undefined) setOpen((all) => new Set([...all, ...parentsOf(selected)]));
-  }, [active, selected]);
+    if (active && selected !== undefined) setOpen((all) => new Set([...all, ...parentsOf(selected.slice(prefix.length))]));
+  }, [active, selected, prefix]);
 
   const toggle = (path: string) => setOpen(open.has(path) ? new Set([...open].filter((item) => item !== path)) : new Set([...open, path]));
 
   const renderFile = (path: string, depth: number, folder?: string) => {
-    const status = statuses.get(path);
+    const fullPath = prefix + path;
+    const status = statuses.get(fullPath);
     return (
       <li key={`file:${path}`}>
-        <button className="tree-row" style={{ paddingLeft: 8 + depth * 16 }} aria-current={path === selected} title={path} onClick={() => onSelect(path)}>
+        <button className="tree-row" style={{ paddingLeft: 8 + depth * 16 }} aria-current={fullPath === selected} title={fullPath} onClick={() => onSelect(fullPath)}>
           <span className="twist" />
           <span className="tree-name">{nameOf(path)}{folder && <small>{folder}</small>}</span>
           {status && <StatusBadge status={status} />}

@@ -16,6 +16,7 @@ type Props = {
   onToggle: () => void;
   diff: Diff;
   repo: AppState["repo"];
+  project: string | null;
   revision: number;
   connection: Connection;
   offline: boolean;
@@ -32,7 +33,7 @@ type Props = {
 };
 
 /** As mudanças e, na outra aba, todos os arquivos. */
-export function SidePanel({ open, onToggle, diff, repo, revision, connection, offline, comments, filters, selected, onFilter, onOpen, onCommit, onDiscard, onUndoDiscard, reviews, onReview }: Props) {
+export function SidePanel({ open, onToggle, diff, repo, project, revision, connection, offline, comments, filters, selected, onFilter, onOpen, onCommit, onDiscard, onUndoDiscard, reviews, onReview }: Props) {
   const [side, setSide] = useState<"changes" | "files">("changes");
   /** A lista de todos os arquivos só é pedida depois de aberta pela primeira vez. */
   const [filesVisited, setFilesVisited] = useState(false);
@@ -62,7 +63,8 @@ export function SidePanel({ open, onToggle, diff, repo, revision, connection, of
         </div>
         <div className="side-body" hidden={side !== "changes"}>
           <FileList
-            diff={diff} repo={repo} selected={files.find(({ path }) => path === selected)} comments={comments}
+            key={project}
+            diff={diff} repo={repo} project={project} selected={files.find(({ path }) => path === selected)} comments={comments}
             filters={filters} offline={offline} onFilter={onFilter} onSelect={(path) => onOpen(path, "diff")}
             onDiscard={onDiscard} onUndoDiscard={onUndoDiscard} onCreateGit={createGit} onCommit={onCommit} reviews={reviews} onReview={onReview}
           />
@@ -70,7 +72,7 @@ export function SidePanel({ open, onToggle, diff, repo, revision, connection, of
         {filesVisited && (
           <div className="side-body" hidden={side !== "files"}>
             <FileTree
-              active={open && side === "files"} repo={repo} revision={revision} connection={connection} offline={offline}
+              active={open && side === "files"} repo={repo} project={project} revision={revision} connection={connection} offline={offline}
               changes={files} selected={selected} onSelect={(path) => onOpen(path, "code")} onCreateGit={createGit}
             />
           </div>

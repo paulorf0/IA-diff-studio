@@ -2,10 +2,11 @@ import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import type { AppState, HistoryFilters as Filters } from "@studio/server/protocol";
 import { fullPath } from "../CommitDialog.tsx";
 import type { Connection } from "../connection.ts";
+import { isProjectFile } from "../groups.ts";
 import { buildQuestion, countCommits, countFilters, noFilters, skipsCommits, type HistoryPage } from "../history.ts";
 import { Icon } from "../Icon.tsx";
 import { Resizer } from "../Resizer.tsx";
-import { normalize, useNow } from "../sessions.ts";
+import { useNow } from "../sessions.ts";
 import { useLoaded } from "../useLoaded.ts";
 import { CommitDetail } from "./CommitDetail.tsx";
 import { CommitList } from "./CommitList.tsx";
@@ -22,6 +23,7 @@ const TYPING_DELAY_MS = 350;
 
 type Props = {
   repo: AppState["repo"];
+  project: string | null;
   /** Muda quando algo muda nos repositórios. */
   revision: number;
   connection: Connection;
@@ -31,43 +33,24 @@ type Props = {
   onAsk: (text: string, fresh: boolean) => Promise<unknown>;
 };
 
-/** Escolhe o projeto, em uma pasta com vários, e mostra o histórico dele. */
 export function HistoryView(props: Props) {
-  const { root, projects } = props.repo;
-  const key = `studio-historico:${root}`;
-  const [chosen, setChosen] = useState(() => localStorage.getItem(key));
-  const [query, setQuery] = useState("");
-  const withGit = projects.filter(({ branch }) => branch !== null);
-  const project = (withGit.find(({ path }) => path === chosen) ?? withGit[0])?.path ?? null;
-  if (projects.length > 0 && project === null) {
-    return <EmptyState icon="branch" title="Nenhum projeto com git" text="O histórico aparece quando um dos projetos da pasta tiver git." />;
-  }
-  const wanted = normalize(query.trim());
-  const found = withGit.filter(({ path }) => normalize(path).includes(wanted));
-  const choose = (path: string) => {
-    localStorage.setItem(key, path);
-    setChosen(path);
-  };
-  return (
-    <ProjectHistory key={project} {...props} project={project}>
-      {withGit.length > 0 && <h2>Projeto</h2>}
-      {(withGit.length > 1 || query !== "") && (
-        <input
-          type="search" className="project-filter" aria-label="Pesquisar projetos" placeholder="Pesquisar projetos"
-          value={query} onChange={(event) => setQuery(event.target.value)}
+  const { repo, project } = props;
+  const selected = repo.projects.find(({ path }) => path === project);
+  if (repo.projects.length > 0 && !selected?.branch) {
+    return (
+      <div className="page">
+        <EmptyState
+          icon={selected?.error ? "warning" : "branch"} title={selected ? "Histórico indisponível" : "Escolha um projeto com Git"}
+          text={selected?.error ?? (selected ? "O histórico aparece quando esta pasta tiver um repositório Git." : "Selecione um repositório na lista de projetos.")}
         />
-      )}
-      {withGit.length > 0 && found.length === 0 && <p className="nothing">Nenhum projeto encontrado.</p>}
-      {found.map(({ path, branch }) => (
-        <button key={path} aria-current={path === project} title={path} onClick={() => choose(path)}>
-          <Icon name="folder" /><span>{path}</span><small>{branch}</small>
-        </button>
-      ))}
-    </ProjectHistory>
-  );
+        {props.approval}
+      </div>
+    );
+  }
+  return <ProjectHistory key={project} {...props} />;
 }
 
-function ProjectHistory({ repo, project, revision, connection, offline, approval, onAsk, children }: Props & { project: string | null; children: ReactNode }) {
+function ProjectHistory({ repo, project, revision, connection, offline, approval, onAsk }: Props) {
   const [filters, setFilters] = useState(noFilters);
   /** Os filtros digitados só valem depois de uma pausa. */
   const [applied, setApplied] = useState(filters);
@@ -117,7 +100,7 @@ function ProjectHistory({ repo, project, revision, connection, offline, approval
   };
   const loadFiles = async () => {
     const files = await connection.request("files.list", {});
-    return project === null ? files : files.filter((file) => file.startsWith(`${project}/`)).map((file) => file.slice(project.length + 1));
+    return project === null ? files : files.filter((file) => isProjectFile(file, project)).map((file) => file.slice(project.length + 1));
   };
   const ask = (question: string, fresh: boolean) => onAsk(buildQuestion(question, fullPath(repo.root, project), scope === "commit" && hash
     ? { type: "commit", hash, title: commit?.title ?? "", path: openPath }
@@ -155,7 +138,6 @@ function ProjectHistory({ repo, project, revision, connection, offline, approval
         <div className="session-side">
           <Resizer name="filters" label="Largura dos filtros" edge="right" />
           <section className="session-filters" aria-label="Filtrar commits">
-            {children}
             <HistoryFilters filters={filters} page={page} now={now} onChange={change} loadFiles={loadFiles} />
           </section>
         </div>

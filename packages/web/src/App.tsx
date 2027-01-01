@@ -7,7 +7,9 @@ import { Chat, focusMessage } from "./Chat.tsx";
 import { buildPrompt, useComments, type Comment } from "./comments.ts";
 import { CommitDialog, type CommitRequest } from "./CommitDialog.tsx";
 import type { Connection } from "./connection.ts";
+import { isProjectFile } from "./groups.ts";
 import { Icon, type IconName } from "./Icon.tsx";
+import { ProjectBranch, ProjectSidebar } from "./ProjectSidebar.tsx";
 import { rememberRecent } from "./recents.ts";
 import { RepoPicker } from "./RepoPicker.tsx";
 import { SessionSwitcher } from "./SessionSwitcher.tsx";
@@ -68,6 +70,7 @@ type WorkspaceProps = {
 
 function Workspace({ app, chat, sessions, offline, connection, draft, onDraft, onRestored }: WorkspaceProps) {
   const [selected, setSelected] = useState<string | null>(null);
+  const [chosenProject, setChosenProject] = useState<string | null>(null);
   const [filesOpen, setFilesOpen] = useState(true);
   const [chatOpen, setChatOpen] = useState(true);
   const [commentsOpen, setCommentsOpen] = useState(true);
@@ -80,14 +83,16 @@ function Workspace({ app, chat, sessions, offline, connection, draft, onDraft, o
   const [committing, setCommitting] = useState<CommitRequest | null>(null);
   /** Aviso do que acabou de ser feito. */
   const [done, setDone] = useState<ReactNode>(null);
-  const [switchingBranch, setSwitchingBranch] = useState(false);
+  const [switchingBranch, setSwitchingBranch] = useState<{ project: string | null } | null>(null);
   /** Recusas que ainda dá para desfazer, da mais antiga para a mais nova. */
-  const [discards, setDiscards] = useState<{ id: string; text: string }[]>([]);
+  const [discards, setDiscards] = useState<{ id: string; text: string; paths: string[] }[]>([]);
   const [discardShown, setDiscardShown] = useState(false);
   const { root, name, branch, projects } = app.repo;
-  const gitProjects = projects.filter((project) => project.branch !== null).length;
-  const branchLabel = branch ?? (gitProjects === 1 ? "1 projeto" : `${gitProjects} projetos`);
-  const branchIcon = branch === null ? "folder" : "branch";
+  const project = projects.find(({ path }) => path === chosenProject);
+  const gitProjects = projects.filter((entry) => entry.branch !== null);
+  const currentBranch = project?.branch ?? branch;
+  const branchLabel = currentBranch ?? (gitProjects.length === 1 ? "1 projeto" : `${gitProjects.length} projetos`);
+  const branchIcon = currentBranch === null ? "folder" : "branch";
   const comments = useComments(root);
   useEffect(() => rememberRecent({ name, path: root }), [name, root]);
   // O servidor começa sempre com a mesma IA; se nada foi feito ainda, volta para a última usada aqui.
@@ -102,6 +107,8 @@ function Workspace({ app, chat, sessions, offline, connection, draft, onDraft, o
 
   const panels = [...app.panels].sort((a, b) => a.id.localeCompare(b.id));
   const panel = panels.find((item) => item.id === selected) ?? panels[0];
+  const changesPanel = panels.find(({ view }) => view?.type === "diff");
+  const workspaceDiff = changesPanel?.view?.type === "diff" ? changesPanel.view.diff : undefined;
   const commands = app.commands.filter((command) => panel && pluginOf(command.id) === pluginOf(panel.id));
   const problems = app.plugins.filter((plugin) => plugin.error);
   const approval = chat?.approvals[0];
@@ -113,24 +120,38 @@ function Workspace({ app, chat, sessions, offline, connection, draft, onDraft, o
   const currentSession = sessions?.find(({ id }) => id === chat?.sessionId);
   const title = currentSession?.title ?? "Nova sessão";
   const agent = chat?.agent.name ?? "assistente";
+  const historyKey = `studio-historico:${root}`;
+  const openBranch = (path: string | null) => setSwitchingBranch({ project: path });
+  const chooseProject = (path: string | null) => {
+    setChosenProject(path);
+    if (path !== null && gitProjects.some((entry) => entry.path === path)) localStorage.setItem(historyKey, path);
+    if (path === null || (!inHistory && (!inPanel || panel?.view?.type !== "diff"))) setSelected(changesPanel?.id ?? null);
+  };
+  const showHistory = () => {
+    if (!project && gitProjects.length > 0) {
+      const saved = localStorage.getItem(historyKey);
+      setChosenProject((gitProjects.find(({ path }) => path === saved) ?? gitProjects[0])?.path ?? null);
+    }
+    setSelected(HISTORY);
+  };
 
   const report = (request: Promise<unknown>) => {
     setError(null);
     request.catch((reason: Error) => setError(reason.message));
   };
   const lastDiscard = discards.at(-1);
-  const keepDiscard = (text: string) => ({ id }: { id: string }) => {
-    setDiscards((all) => [...all.slice(-19), { id, text }]);
+  const keepDiscard = (text: string, paths: string[]) => ({ id }: { id: string }) => {
+    setDiscards((all) => [...all.slice(-19), { id, text, paths }]);
     setDiscardShown(true);
   };
   const discard = (target: DiffTarget, paths: string[]) => {
     const isOne = paths.length === 1;
     const what = isOne ? nameOf(paths[0]!) : `${paths.length} arquivos`;
     const text = target === "staged" ? `${what} fora do stage.` : `Mudanças de ${what} recusadas.`;
-    return connection.request("git.discard", { root, target, paths }).then(keepDiscard(text));
+    return connection.request("git.discard", { root, target, paths }).then(keepDiscard(text, paths));
   };
   const discardChange = (target: DiffTarget, path: string, change: Change) =>
-    report(connection.request("git.discardChange", { root, target, path, change }).then(keepDiscard(`Trecho de ${nameOf(path)} recusado.`)));
+    report(connection.request("git.discardChange", { root, target, path, change }).then(keepDiscard(`Trecho de ${nameOf(path)} recusado.`, [path])));
   const undoDiscard = () => lastDiscard && report(connection.request("git.undoDiscard", { root, id: lastDiscard.id }).then(() => {
     setDiscards((all) => all.filter(({ id }) => id !== lastDiscard.id));
     setDiscardShown(discards.length > 1);
@@ -202,7 +223,8 @@ function Workspace({ app, chat, sessions, offline, connection, draft, onDraft, o
     if (inHistory) {
       return (
         <HistoryView
-          repo={app.repo} revision={panel?.revision ?? 0} connection={connection} offline={offline} approval={card} onAsk={askAboutHistory}
+          repo={app.repo} project={project?.path ?? null} revision={changesPanel?.revision ?? 0}
+          connection={connection} offline={offline} approval={card} onAsk={askAboutHistory}
         />
       );
     }
@@ -214,6 +236,8 @@ function Workspace({ app, chat, sessions, offline, connection, draft, onDraft, o
           <DiffView
             diff={view.diff}
             repo={app.repo}
+            project={project}
+            onOverview={() => chooseProject(null)}
             revision={panel.revision}
             connection={connection}
             offline={offline}
@@ -235,7 +259,7 @@ function Workspace({ app, chat, sessions, offline, connection, draft, onDraft, o
             }}
             onDiscard={discard}
             onDiscardChange={discardChange}
-            onUndoDiscard={lastDiscard ? undoDiscard : null}
+            onUndoDiscard={lastDiscard && (!project || lastDiscard.paths.every((path) => isProjectFile(path, project.path))) ? undoDiscard : null}
             report={report}
             approval={card}
           />
@@ -269,7 +293,10 @@ function Workspace({ app, chat, sessions, offline, connection, draft, onDraft, o
         {pickerOpen && (
           <RepoPicker currentRoot={root} connection={connection} onClose={() => setPickerOpen(false)} />
         )}
-        <button className="branch" title="Trocar ou criar branch" aria-haspopup="dialog" disabled={offline} onClick={() => setSwitchingBranch(true)}>
+        <button
+          className="branch" title="Trocar ou criar branch" aria-haspopup="dialog" disabled={offline || (branch === null && gitProjects.length === 0)}
+          onClick={() => openBranch(project?.branch ? project.path : null)}
+        >
           <Icon name={branchIcon} />{branchLabel}<Icon name="down" size={12} />
         </button>
         <nav aria-label="Painéis">
@@ -277,7 +304,7 @@ function Workspace({ app, chat, sessions, offline, connection, draft, onDraft, o
           <button aria-current={inSessions} onClick={showSessions}>
             Sessões{waiting > 0 && <span className="badge" aria-label={`${waiting} esperando você`}>{waiting}</span>}
           </button>
-          <button aria-current={inHistory} onClick={() => setSelected(HISTORY)}>Histórico</button>
+          <button aria-current={inHistory} onClick={showHistory}>Histórico</button>
           {panels.slice(1).map(panelTab)}
         </nav>
         <button
@@ -347,7 +374,24 @@ function Workspace({ app, chat, sessions, offline, connection, draft, onDraft, o
         </p>
       ))}
       <main>
-        <div className="panel">{renderPanel()}</div>
+        {projects.length > 0 && (
+          <ProjectSidebar
+            repo={app.repo} diff={workspaceDiff} selected={project?.path ?? null}
+            offline={offline} onSelect={chooseProject} onBranch={openBranch}
+          />
+        )}
+        <div className="workspace-content">
+          {projects.length > 0 && (inHistory || (inPanel && panel?.view?.type === "diff")) && (
+            <div className="workspace-heading">
+              <div>
+                <h2>{project ? nameOf(project.path) : "Visão geral"}</h2>
+                {project && project.path.includes("/") && <small title={project.path}>{project.path}</small>}
+              </div>
+              {project && <ProjectBranch project={project} offline={offline} onBranch={openBranch} />}
+            </div>
+          )}
+          <div className="panel">{renderPanel()}</div>
+        </div>
         {chat && chatOpen && !inSessions && (
           <Chat
             chat={chat} title={title} draft={draft} offline={offline} connection={connection} onDraft={onDraft} onRestored={onRestored}
@@ -371,10 +415,11 @@ function Workspace({ app, chat, sessions, offline, connection, draft, onDraft, o
       )}
       {switchingBranch && (
         <BranchDialog
-          repo={app.repo} revision={panel?.revision ?? 0} connection={connection} offline={offline} working={working > 0}
-          onClose={() => setSwitchingBranch(false)}
+          repo={app.repo} targetProject={switchingBranch.project} revision={changesPanel?.revision ?? 0}
+          connection={connection} offline={offline} working={working > 0}
+          onClose={() => setSwitchingBranch(null)}
           onSwitched={(repository, name) => {
-            setSwitchingBranch(false);
+            setSwitchingBranch(null);
             setDone(<><b>{repository}</b> agora está na branch <b>{name}</b>.</>);
           }}
         />
