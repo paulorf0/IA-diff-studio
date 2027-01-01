@@ -8,15 +8,17 @@ function isBackdrop({ target, currentTarget, clientX, clientY }: MouseEvent): bo
   return target === currentTarget && (clientX < left || clientX > right || clientY < top || clientY > bottom);
 }
 
-export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+type DialogProps = { title: string; className?: string; heading?: ReactNode; onClose: () => void; children: ReactNode };
+
+export function Dialog({ title, className = "", heading = <h2>{title}</h2>, onClose, children }: DialogProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => dialog.current!.showModal(), []);
   return (
     <dialog
-      ref={dialog} className="session-dialog" aria-label={title} onClose={onClose}
+      ref={dialog} className={`session-dialog ${className}`} aria-label={title} onClose={onClose}
       onMouseDown={(event) => isBackdrop(event) && onClose()}
     >
-      <h2>{title}</h2>
+      {heading}
       {children}
     </dialog>
   );

@@ -69,6 +69,7 @@ async function openGroup(root: string): Promise<Repo | null> {
   if ((await gitProjects()).length === 0) return null;
   return {
     root,
+    locateFile: locate,
     async info() {
       const projects = await mapLimited(await findProjects(root), MAX_PARALLEL, async (project): Promise<Project> => {
         if (!project.hasGit) return { path: project.path, branch: null, error: null };

@@ -10,6 +10,7 @@ import type { Agent, Inspector } from "./agents/agent.ts";
 import { createAgents } from "./agents/all.ts";
 import { listBranches } from "./branches.ts";
 import type { ChatSession } from "./chat.ts";
+import { createCodeNavigation } from "./code-navigation.ts";
 import { listFolders } from "./folders.ts";
 import { GitRepo, type Repo } from "./git.ts";
 import { createHistory } from "./history.ts";
@@ -35,7 +36,7 @@ export type AppOptions = {
 };
 
 /** O repositório aberto e o que depende dele. */
-type Workspace = { repo: Repo; host: PluginHost; watcher: Watcher; notifyChanged: () => void };
+type Workspace = { repo: Repo; host: PluginHost; watcher: Watcher; code: ReturnType<typeof createCodeNavigation>; notifyChanged: () => void };
 
 export type App = { url: string; port: number; token: string; close(): Promise<void> };
 
@@ -151,7 +152,9 @@ export async function startApp(options: AppOptions): Promise<App> {
   const createWorkspace = (repo: Repo): Workspace => {
     const claude = { ask: (question: { prompt: string }) => sessions.forRoot(repo.root, sessions.agent("claude")).ask(question) };
     const host = new PluginHost({ services: { git: repo, claude } });
+    const code = createCodeNavigation(repo);
     const notifyChanged = () => {
+      code.invalidate();
       host.emit("repo:changed", { root: repo.root });
       if (current.host === host) scheduleState();
     };
@@ -165,7 +168,7 @@ export async function startApp(options: AppOptions): Promise<App> {
       isActive: () => sockets.clients.size > 0,
       ...(options.pollMs === undefined ? {} : { intervalMs: options.pollMs }),
     });
-    return { repo, host, watcher, notifyChanged };
+    return { repo, host, watcher, code, notifyChanged };
   };
 
   const closeWorkspace = async ({ watcher, host }: Workspace) => {
@@ -227,11 +230,18 @@ export async function startApp(options: AppOptions): Promise<App> {
   const syncRemote = <T>(root: string, project: string | null, action: (projectRoot: string) => Promise<T>) =>
     changeRepo(root, async (repo) => action(await repo.projectRoot(project)));
 
+  const codeFor = (root: string) => {
+    if (root !== current.repo.root) throw new Error("o repositório aberto mudou; tente de novo");
+    return current.code;
+  };
+
   const handlers: { [M in Request["method"]]: (params: Extract<Request, { method: M }>["params"]) => Promise<Results[M]> } = {
     command: ({ id, args }) => current.host.execute(id, args as Json),
     "git.file": (params) => current.repo.file(params),
     "files.list": () => current.repo.files(),
     "files.read": ({ path: filePath }) => current.repo.read(filePath),
+    "code.read": ({ root, ...params }) => codeFor(root).read(params),
+    "code.query": ({ root, ...params }) => codeFor(root).query(params),
     "files.open": async ({ root, path: filePath, line }) => {
       const { repo } = current;
       if (root !== repo.root) throw new Error("o repositório aberto mudou; tente de novo");

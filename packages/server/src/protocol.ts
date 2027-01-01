@@ -3,6 +3,7 @@ import type { Diff, FileVersions, Json } from "@studio/plugin-api";
 import { z } from "zod";
 import type { BranchList } from "./branches.ts";
 import type { FolderList } from "./folders.ts";
+import type { CodeResult } from "./code-navigation.ts";
 import type { FileContent, RepoInfo } from "./git.ts";
 import type { CommitDetail, HistoryPage } from "./history.ts";
 import type { MergeInfo, Outgoing, PullResult, PushResult, RemoteStatus } from "./remote.ts";
@@ -18,6 +19,7 @@ const messageId = z.string().min(1);
 const sessionIds = z.array(sessionId).min(1);
 
 const target = z.enum(["working", "staged", "unstaged"]);
+const codeFile = z.object({ root: z.string(), path: z.string(), version: z.enum(["worktree", "index", "head"]) });
 
 const changeSide = z.object({ start: z.int().min(0), lines: z.array(z.string()) });
 
@@ -47,6 +49,7 @@ export type HistoryFilters = z.output<typeof historyFilters>;
 
 export type { BranchList, SwitchTarget } from "./branches.ts";
 export type { Change } from "./revert-change.ts";
+export type { CodeLocation, CodeMatch, CodeResult, CodeVersion } from "./code-navigation.ts";
 export type { HostingService } from "./hosting.ts";
 export type { MergeInfo, Outgoing, PullStrategy, RemoteStatus } from "./remote.ts";
 
@@ -55,6 +58,8 @@ export const requestSchema = z.discriminatedUnion("method", [
   z.object({ id: z.number(), method: z.literal("git.file"), params: z.object({ target, path: z.string() }) }),
   z.object({ id: z.number(), method: z.literal("files.list"), params: z.object({}) }),
   z.object({ id: z.number(), method: z.literal("files.read"), params: z.object({ path: z.string() }) }),
+  z.object({ id: z.number(), method: z.literal("code.read"), params: codeFile }),
+  z.object({ id: z.number(), method: z.literal("code.query"), params: codeFile.extend({ line: z.int().positive(), column: z.int().positive() }) }),
   z.object({ id: z.number(), method: z.literal("files.open"), params: z.object({ root: z.string(), path: z.string(), line: z.int().positive() }) }),
   z.object({ id: z.number(), method: z.literal("git.discard"), params: z.object({ root: z.string(), target, paths: z.array(z.string()).min(1) }) }),
   z.object({
@@ -160,6 +165,8 @@ export type Results = {
   "git.file": FileVersions;
   "files.list": string[];
   "files.read": FileContent;
+  "code.read": FileContent;
+  "code.query": CodeResult;
   "files.open": null;
   /** O id serve para `git.undoDiscard`. */
   "git.discard": { id: string };

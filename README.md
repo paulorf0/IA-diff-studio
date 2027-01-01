@@ -22,6 +22,10 @@ pesquisa filtra pelo nome.
 Para abrir o VS Code em uma linha, passe o mouse sobre ela e clique no ícone à esquerda do número, ou use o botão direito e
 **Abrir no VS Code**. No Linux, o comando `code` precisa funcionar no terminal.
 
+Em arquivos JavaScript e TypeScript, **Ctrl+clique** em um nome mostra as referências, a definição, quem chama e o que ele chama, com o
+código ao lado. Também dá pelo botão direito, com F12 (definição), Shift+F12 (referências) ou Shift+Alt+H (quem chama). Dentro da tela,
+o Ctrl+clique continua a partir do código mostrado e **Voltar** retorna.
+
 O botão **Comitar** pede o commit ao assistente selecionado ou cria um com o título e a mensagem que você escrever. Em uma pasta com vários
 projetos, cada um com mudanças tem o seu.
 

@@ -45,6 +45,7 @@ ou alterar serviço, painel ou a API.
 | Pasta com vários projetos: junta os repositórios em um diff só | `packages/server/src/repo-group.ts` |
 | Detecção de mudanças por consulta periódica | `packages/server/src/watcher.ts` |
 | Abrir um arquivo no VS Code, na linha escolhida | `packages/server/src/vscode.ts`; o botão, `offerOpenLine` em `packages/web/src/editor.ts` |
+| Definição, referências e chamadas de um nome (só JavaScript e TypeScript) | `packages/server/src/code-navigation.ts`; a tela em `packages/web/src/views/{CodeNavigationDialog,CodePreview}.tsx` e os atalhos em `packages/web/src/codeNavigation.ts` |
 | Token, Host e Origin | `packages/server/src/security.ts` |
 | Layout e escolha da view por tipo de painel | `packages/web/src/App.tsx` |
 | Cliente WebSocket e estado da interface | `packages/web/src/connection.ts` |

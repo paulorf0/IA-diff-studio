@@ -3,6 +3,7 @@ import type { Change } from "@studio/server/protocol";
 import { offerDiscardChange } from "../discardChange.ts";
 import { editorOptions, markLines, offerOpenLine, updateText, watchLineNumbers, type Inset, type LineMark, type LineSelection } from "../editor.ts";
 import { monaco } from "../monaco.ts";
+import { offerCodeNavigation, revealCode, type CodeJump, type CodeSource, type NavigateCode } from "../codeNavigation.ts";
 import { Resizer } from "../Resizer.tsx";
 
 type Props = {
@@ -13,6 +14,7 @@ type Props = {
   onSelectLines?: (selection: LineSelection) => void;
   /** Recebe a linha do lado depois. Ausente quando o arquivo não pode ser aberto. */
   onOpenLine?: ((line: number) => void) | undefined;
+  navigation?: { original: CodeSource | null; modified: CodeSource | null; run: NavigateCode; jump: CodeJump | null };
   onDiscardChange?: ((change: Change) => void) | undefined;
   /** Linhas comentadas. */
   marks?: LineMark[];
@@ -122,7 +124,7 @@ function placeInset(diffEditor: monaco.editor.IStandaloneDiffEditor, box: HTMLEl
   };
 }
 
-export default function DiffEditor({ path, original, modified, onSelectLines, onOpenLine, onDiscardChange, marks, inset, unified = false }: Props) {
+export default function DiffEditor({ path, original, modified, onSelectLines, onOpenLine, onDiscardChange, marks, inset, navigation, unified = false }: Props) {
   const insetBox = useRef<HTMLDivElement>(null);
   const container = useRef<HTMLDivElement>(null);
   const before = useRef<HTMLDivElement>(null);
@@ -130,11 +132,13 @@ export default function DiffEditor({ path, original, modified, onSelectLines, on
   const selectLines = useRef(onSelectLines);
   const openLine = useRef(onOpenLine);
   const discardChange = useRef(onDiscardChange);
+  const runNavigation = useRef(navigation?.run);
 
   useEffect(() => {
     selectLines.current = onSelectLines;
     openLine.current = onOpenLine;
     discardChange.current = onDiscardChange;
+    runNavigation.current = navigation?.run;
   });
 
   useEffect(() => {
@@ -187,6 +191,43 @@ export default function DiffEditor({ path, original, modified, onSelectLines, on
     current?.original.dispose();
     current?.modified.dispose();
   }, [path, original, modified]);
+
+  const originalPath = navigation?.original?.path;
+  const originalVersion = navigation?.original?.version;
+  const modifiedPath = navigation?.modified?.path;
+  const modifiedVersion = navigation?.modified?.version;
+  useEffect(() => {
+    const instance = editor.current!;
+    const disposers: (() => void)[] = [];
+    const run: NavigateCode = (lookup) => runNavigation.current?.(lookup);
+    if (originalPath && originalVersion) {
+      disposers.push(offerCodeNavigation(instance.getOriginalEditor(), { path: originalPath, version: originalVersion }, run));
+    }
+    if (modifiedPath && modifiedVersion) {
+      disposers.push(offerCodeNavigation(instance.getModifiedEditor(), { path: modifiedPath, version: modifiedVersion }, run));
+    }
+    return () => disposers.forEach((dispose) => dispose());
+  }, [originalPath, originalVersion, modifiedPath, modifiedVersion, unified]);
+
+  const jump = navigation?.jump;
+  useEffect(() => {
+    if (!jump) return;
+    const instance = editor.current!;
+    const target = jump.path === originalPath && jump.version === originalVersion ? instance.getOriginalEditor()
+      : jump.path === modifiedPath && jump.version === modifiedVersion ? instance.getModifiedEditor() : null;
+    if (!target) return;
+    if (instance.getLineChanges() !== null) return revealCode(target, jump);
+    // Os trechos são recolhidos quando o diff fica pronto, e o cursor só expande o dele depois disso.
+    let frame = 0;
+    const firstDiff = instance.onDidUpdateDiff(() => {
+      firstDiff.dispose();
+      frame = requestAnimationFrame(() => revealCode(target, jump));
+    });
+    return () => {
+      firstDiff.dispose();
+      cancelAnimationFrame(frame);
+    };
+  }, [jump, originalPath, originalVersion, modifiedPath, modifiedVersion, unified]);
 
   useEffect(() => {
     if (!marks) return;

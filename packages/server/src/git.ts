@@ -52,6 +52,7 @@ export type CommitOptions = {
 
 export interface Repo extends GitApi {
   readonly root: string;
+  locateFile(path: string): Promise<{ repo: GitRepo; path: string }>;
   info(): Promise<RepoInfo>;
   /** Pasta de um dos `projects`, ou da raiz com `null` quando a pasta aberta é um repositório. */
   projectRoot(project: string | null): Promise<string>;
@@ -272,6 +273,26 @@ export class GitRepo implements Repo {
   async projectRoot(project: string | null): Promise<string> {
     if (project !== null) throw new Error("a pasta aberta mudou; tente de novo");
     return this.root;
+  }
+
+  async locateFile(filePath: string) {
+    return { repo: this, path: filePath };
+  }
+
+  async sourceBlobs(version: "head" | "index"): Promise<Map<string, string>> {
+    const rows = version === "head"
+      ? await this.#git(["ls-tree", "-r", "-z", await this.#base()])
+      : await this.#git(["ls-files", "--stage", "-z"]);
+    const blobs = new Map<string, string>();
+    for (const row of splitNul(rows)) {
+      const tab = row.indexOf("\t");
+      const header = row.slice(0, tab);
+      const match = version === "head"
+        ? /^100[67][0-7]{2} blob ([0-9a-f]+)$/.exec(header)
+        : /^100[67][0-7]{2} ([0-9a-f]+) 0$/.exec(header);
+      if (match) blobs.set(row.slice(tab + 1), match[1]!);
+    }
+    return blobs;
   }
 
   async diff({ target }: { target: DiffTarget }): Promise<Diff> {

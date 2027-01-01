@@ -1,15 +1,17 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { Diff } from "@studio/plugin-api";
 import type { AppState, Change, SessionInfo } from "@studio/server/protocol";
 import { isAboutCurrentFile, type Comment, type useComments } from "../comments.ts";
 import type { CommitRequest } from "../CommitDialog.tsx";
 import type { Connection } from "../connection.ts";
+import type { CodeJump, CodeLookup } from "../codeNavigation.ts";
 import { isProjectFile } from "../groups.ts";
 import { useReviews } from "../reviews.ts";
+import { CodeNavigationDialog } from "./CodeNavigationDialog.tsx";
 import { CommentList } from "./CommentList.tsx";
 import { EmptyState } from "./EmptyState.tsx";
 import { FileBar } from "./FileBar.tsx";
-import { FileContent } from "./FileContent.tsx";
+import { codeVersions, FileContent } from "./FileContent.tsx";
 import { SidePanel } from "./SidePanel.tsx";
 import { Tabs, useTabs } from "./Tabs.tsx";
 import { useDraft } from "./useDraft.tsx";
@@ -55,7 +57,18 @@ type Props = {
 export default function DiffView(props: Props) {
   const { diff, repo, project, revision, connection, offline, commands, onCommand, approval, onOverview } = props;
   const { comments, save, remove } = props.comments;
-  const { tabs, current, select, open, close } = useTabs(diff.files, project?.path ?? null);
+  const { tabs, current, close, ...tabActions } = useTabs(diff.files, project?.path ?? null);
+  const [lookup, setLookup] = useState<CodeLookup | null>(null);
+  const [jump, setJump] = useState<CodeJump | null>(null);
+  // Voltar depois ao mesmo arquivo não deve repetir o salto.
+  const select = (path: string) => {
+    setJump(null);
+    tabActions.select(path);
+  };
+  const open: typeof tabActions.open = (...args) => {
+    setJump(null);
+    tabActions.open(...args);
+  };
   const reviews = useReviews(repo.root, diff, revision, connection, offline);
   const { draft, ...drafting } = useDraft(save);
   const find = (path: string | undefined) => diff.files.find((file) => file.path === path);
@@ -83,6 +96,23 @@ export default function DiffView(props: Props) {
   };
   const isDraftUnreachable = draft && !find(draft.comment.path) && !tabs.some(({ path }) => path === draft.comment.path);
   const change = find(current?.path);
+  const jumpTo = (location: CodeJump) => {
+    const [before, after] = codeVersions[diff.target];
+    const { path, version } = location;
+    const isCurrent = current?.mode === "code" && current.path === path && (current.version ?? "worktree") === version;
+    const changed = diff.files.find((file) =>
+      (version === after && file.status !== "deleted" && file.path === path) ||
+      (version === before && file.status !== "added" && (file.oldPath ?? file.path) === path));
+    if (!isCurrent) {
+      const outside = project && !isProjectFile(path, project.path);
+      if (outside) onOverview();
+      const scope = outside ? null : project?.path ?? null;
+      if (changed) open(changed.path, "diff", scope);
+      else open(path, "code", scope, version);
+    }
+    setLookup(null);
+    setJump(location);
+  };
   const review = current ? reviews.statusOf(current.path) : null;
   const toggleReview = (paths: string[], isReviewed: boolean) => (isReviewed ? reviews.unmark(paths) : props.report(reviews.mark(paths)));
   const canDiscardChange = !offline && (change?.status === "modified" || change?.status === "renamed");
@@ -110,8 +140,9 @@ export default function DiffView(props: Props) {
         {isDraftUnreachable && draft.box}
         {current ? (
           <FileContent
-            tab={current} target={diff.target} revision={revision} connection={connection}
+            tab={current} root={repo.root} oldPath={change?.oldPath ?? null} target={diff.target} revision={revision} connection={connection}
             comments={comments} draft={draft} onComment={drafting.start} onOpenLine={props.onOpenLine}
+            jump={jump} onNavigate={setLookup}
             onDiscardChange={canDiscardChange ? (part) => props.onDiscardChange(diff.target, current.path, part) : undefined}
           />
         ) : (
@@ -119,6 +150,7 @@ export default function DiffView(props: Props) {
             <button className="button primary" onClick={props.onAsk}>Pedir uma mudança no chat</button>
           </EmptyState>
         )}
+        {lookup && <CodeNavigationDialog root={repo.root} connection={connection} lookup={lookup} onOpen={jumpTo} onClose={() => setLookup(null)} />}
         {approval || (
           <CommentList
             comments={comments} sessions={props.sessions} currentId={props.currentSessionId} recipient={props.recipient} offline={offline}

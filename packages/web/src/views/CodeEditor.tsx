@@ -1,4 +1,6 @@
 import { useEffect, useRef } from "react";
+import type { CodeVersion } from "@studio/server/protocol";
+import { offerCodeNavigation, revealCode, type CodeJump, type NavigateCode } from "../codeNavigation.ts";
 import { editorOptions, markLines, offerOpenLine, updateText, watchLineNumbers, type Inset, type LineMark, type LineSelection } from "../editor.ts";
 import { monaco } from "../monaco.ts";
 
@@ -34,23 +36,28 @@ type Props = {
   text: string;
   /** Chamado ao clicar ou arrastar sobre os números das linhas. */
   onSelectLines: (selection: LineSelection) => void;
-  onOpenLine: (line: number) => void;
+  onOpenLine?: (line: number) => void;
+  version: CodeVersion;
+  jump: CodeJump | null;
+  onNavigate: NavigateCode;
   /** Linhas comentadas. */
   marks: LineMark[];
   inset: Inset | null;
 };
 
 /** O arquivo inteiro, sem comparação. */
-export function CodeEditor({ path, text, onSelectLines, onOpenLine, marks, inset }: Props) {
+export function CodeEditor({ path, text, onSelectLines, onOpenLine, version, jump, onNavigate, marks, inset }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const insetBox = useRef<HTMLDivElement>(null);
   const editor = useRef<monaco.editor.IStandaloneCodeEditor>(null);
   const selectLines = useRef(onSelectLines);
   const openLine = useRef(onOpenLine);
+  const navigate = useRef(onNavigate);
 
   useEffect(() => {
     selectLines.current = onSelectLines;
     openLine.current = onOpenLine;
+    navigate.current = onNavigate;
   });
 
   useEffect(() => {
@@ -58,7 +65,6 @@ export function CodeEditor({ path, text, onSelectLines, onOpenLine, marks, inset
     const instance = monaco.editor.create(container.current!, { ...editorOptions, glyphMargin: true, model });
     editor.current = instance;
     watchLineNumbers(instance, "modified", (lines) => selectLines.current(lines));
-    offerOpenLine(instance, (line) => openLine.current(line));
     return () => {
       instance.dispose();
       model.dispose();
@@ -67,6 +73,17 @@ export function CodeEditor({ path, text, onSelectLines, onOpenLine, marks, inset
   }, [path]);
 
   useEffect(() => updateText(editor.current!.getModel()!, text), [path, text]);
+
+  const canOpen = onOpenLine !== undefined;
+  useEffect(() => {
+    if (canOpen) return offerOpenLine(editor.current!, (line) => openLine.current?.(line));
+  }, [path, canOpen]);
+
+  useEffect(() => offerCodeNavigation(editor.current!, { path, version }, (lookup) => navigate.current(lookup)), [path, version]);
+
+  useEffect(() => {
+    if (jump?.path === path && jump.version === version) revealCode(editor.current!, jump);
+  }, [path, version, jump]);
 
   useEffect(() => {
     const collection = markLines(editor.current!, "modified", marks);

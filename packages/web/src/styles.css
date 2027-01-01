@@ -254,13 +254,16 @@ del { color: var(--del); text-decoration: none; }
 .tab button { height: 100%; padding: 0 6px 0 12px; border: 0; background: none; font-size: 13px; }
 .tab .close { display: flex; align-items: center; padding: 0 4px; color: var(--muted); }
 .tab .close:hover { color: var(--text); }
-.file-bar { flex: none; display: flex; align-items: center; gap: 12px; min-height: 38px; padding: 4px 12px; border-bottom: 1px solid var(--line); }
+.file-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 38px; padding: 4px 12px; border-bottom: 1px solid var(--line); }
 .file-bar .segmented { margin: 0; }
 .file-bar .segmented button { padding: 0 10px; }
 .path-name { min-width: 0; margin: 0; font-size: 13px; font-weight: 400; color: var(--muted); overflow-wrap: anywhere; }
 .path-name b { font-weight: 400; color: var(--text); }
+/* Sem espaço para o caminho, os botões descem para outra linha em vez de espremê-lo. */
+.file-bar .path-name { flex: 1 1 200px; }
+.file-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-left: auto; }
 .versions { flex: none; display: flex; padding-right: 30px; border-bottom: 1px solid var(--line); font-size: 12px; line-height: 23px; color: var(--muted); }
-.versions span { flex: 1; padding: 0 14px; }
+.versions span { flex: 1; min-width: 0; padding: 0 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .versions span:first-child, .before { flex: none; width: clamp(max(200px, 10%), var(--before-size, 50%), 100% - max(200px, 10%)); }
 .versions span + span { border-left: 1px solid var(--line); }
 .empty-state { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 24px; color: var(--muted); text-align: center; }
@@ -277,6 +280,37 @@ del { color: var(--del); text-decoration: none; }
 .monaco-editor .margin-view-overlays .line-numbers.commented-number { background: var(--selected); color: var(--accent); font-weight: 700; box-shadow: inset 3px 0 0 var(--accent); }
 .monaco-editor .open-line { cursor: pointer; background: var(--muted); mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 3.5H3v9.5h9.5V9M9.5 2.5h4v4M13.5 2.5L7.5 8.5'/%3E%3C/svg%3E") center / 14px no-repeat; }
 .monaco-editor .open-line:hover { background: var(--accent); }
+
+/* Navegação no código */
+.monaco-editor .code-link { color: var(--accent) !important; text-decoration: underline; cursor: pointer; }
+.monaco-editor .code-match-line { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.monaco-editor .code-match { border-radius: 2px; background: color-mix(in srgb, var(--accent) 35%, transparent); }
+.session-dialog.code-screen { width: min(1280px, calc(100vw - 32px)); height: min(860px, calc(100vh - 32px)); max-width: none; max-height: none; padding: 0; overflow: hidden; }
+.code-screen[open] { display: flex; flex-direction: column; }
+.code-heading { flex: none; display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 0 10px 0 14px; }
+.code-heading h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); }
+.code-heading small { flex: none; color: var(--muted); font-size: 12px; }
+.code-screen > .segmented { align-self: flex-start; max-width: calc(100% - 28px); margin: 0 14px 12px; overflow-x: auto; }
+.code-screen > .segmented button { flex: none; display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; }
+.code-results { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(260px, 2fr) minmax(0, 3fr); border-top: 1px solid var(--line); }
+.code-matches { min-height: 0; padding: 0 8px 8px; overflow: auto; border-right: 1px solid var(--line); }
+.code-matches h3 { position: sticky; top: 0; padding: 9px 6px 5px; overflow: hidden; background: var(--bar); text-overflow: ellipsis; white-space: nowrap; }
+.code-screen :is(h3, .code-preview p) small { font-size: 12px; font-weight: 400; color: var(--muted); }
+.code-match-row { width: 100%; display: flex; gap: 10px; padding: 4px 6px; border: 0; border-radius: 5px; background: none; text-align: left; }
+.code-match-row:hover { background: var(--raised); }
+.code-match-row[aria-current="true"] { background: var(--selected); }
+.code-match-row .number { flex: none; min-width: 34px; font: 12px/20px var(--mono); color: var(--muted); }
+.code-match-text { min-width: 0; }
+.code-match-text > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.code-match-text code { font: 12px/20px var(--mono); white-space: pre; }
+.code-match-text small { font-size: 12px; color: var(--muted); }
+.code-match-text mark { border-radius: 2px; background: color-mix(in srgb, var(--accent) 35%, transparent); color: inherit; }
+.code-preview { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--bg); }
+.code-preview > header { flex: none; display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 0 10px 0 14px; border-bottom: 1px solid var(--line); }
+.code-preview > header p { flex: 1; min-width: 80px; margin: 0; overflow: hidden; color: var(--text); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.code-preview > header .button:not(.primary) { flex: 0 1 auto; min-width: 0; }
+.code-preview > header .button > span { overflow: hidden; text-overflow: ellipsis; }
+.code-preview > .monaco { flex: 1; min-height: 0; height: auto; }
 
 /* Comentários */
 .discard-change { position: absolute; z-index: 4; display: flex; gap: 4px; right: 48px; }
@@ -674,6 +708,8 @@ th { border-color: var(--edge); font-size: 13px; }
   .topbar { flex-wrap: wrap; }
   .topbar .branch { display: none; }
   main:has(> .project-sidebar) { flex-direction: column; }
+  .code-results { grid-template: minmax(0, 2fr) minmax(0, 3fr) / minmax(0, 1fr); }
+  .code-matches { border-right: 0; border-bottom: 1px solid var(--line); }
   .project-sidebar { width: auto; border-right: 0; border-bottom: 1px solid var(--line); }
   .project-sidebar[data-open="true"] {
     max-height: min(200px, 30vh); display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
